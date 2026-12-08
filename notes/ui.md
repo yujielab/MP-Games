@@ -143,3 +143,61 @@ All taken from real games with the merged engine and FX (downscaled, 128 colours
 - Every replayed event is wrapped so a drawing error can never freeze the game (`busy` stuck): it is logged and the
   snapshot is drawn.
 - `?debug` exposes `window.__zbui()` (read-only replay state) for automated tests.
+
+## Round 2 (review 1, SPEC §8)
+
+All findings assigned to UI in the orchestrator's round-2 message are addressed. Summary by finding:
+
+**Verified bugs**
+- R1: board taps during the computer's preview (or anyone else's decision) are ignored (`pick.preview`, decider
+  check); `dispatch(a, auto)` refuses taps for a decision this device doesn't make; the AI's delayed move fires only
+  if `st.wait` is still the wait it decided on.
+- R2: every roll prompt starts at x1, and any roll dispatch resets the pill.
+- R3: pips are read per group (`.bprog > .bp`), so both players' progress shows (plus the engine's `bounty-progress`).
+- R25: numbers and cash bursts anchor on the piece's body (`pieceAt(p)`), not the 0×0 token.
+- R26: the 拆迁队! banner plays out (FX `ms` is now the whole time), then the impact and the building drop.
+- R27/R33/R40: the reward modal is only for the winner on this device ("你完成悬赏!"; with the name in hotseat) and is
+  awaited until its overlay is gone; anyone else gets `FX.toast` with their name ("小蓝 抢先完成「…」").
+- R14/R15/R17/R21 online clock: one clock per wait (keyed by the replay counter), never restarted by redraws or
+  room changes; spectators joining or leaving don't re-step the host. The guest reports `{type:'seen'}` when its
+  prompt is on screen, and the host's backstop deadline is seen + 25 s + 2.5 s (45 s before any seen, 10 s for a
+  seat whose player has just dropped, AI at once after 30 s away). Host-enforced timeouts are broadcast
+  (`timeout: p`), logged on every device ("超时，电脑代为决定") and played conservatively (x1, no buyout, no bet, no 加价).
+  A dropped player's panel shows 离线 and everyone gets a toast when they leave or come back.
+- R16/R42/R5: victory stats come from the engine's `st.stats` (same on every device, across reloads); the ribbon
+  follows the margin (惜败/落败/险胜/大胜/完胜, 垄断胜利/被垄断, 终局 for spectators), the margin is shown, and a
+  duel settles with `FX.tally` before the card. A monopoly win shows a crown row of the regions.
+
+**Design**
+- R44 forecast: on your roll the 11 reachable stops light up (white outline by probability, red with the toll ×
+  multiplier, gold where it pays), and the stop card shows `x3：最好 +$X（经过起点）· 最坏 −$Y（奥兰多地标）· 安全 72%`,
+  updated as the pill changes (also in the pill's aria-label). The computer's preview shows its forecast and a
+  one-line reason ("小蓝 看准前路风险不大，开 x3").
+- R45 match point: 赛点 badge on the panel, the deciding cities outlined in the player's colour, a one-time banner
+  ("小蓝 垄断赛点!" for the opponent), and "买下这里就垄断获胜!" as the first line of buy / fly / buyout prompts.
+- R48 final: red pulsing rim round the board, warmer panels and page, GO says `最后 N 掷` / `最后一掷`, a
+  "最后一掷!" banner before each player's last roll, "还差 $X 反超" for the trailing player, the tug knot beats,
+  and the snow / passport fines are explained.
+- R49: the 加价 reaction prompt for the owner (`加价 ×1.5（⚡2）` / 不加价, 5 s clock, timeout = no), `react` gets a
+  short banner; computer presentation trimmed (R28/R52): the dice start at once, a full multiplier banner only for x5
+  or the person's first x3+, otherwise a pulse and an `xN` badge by the dice; 对子! only for the person here; the round
+  banner every fifth round (the counter pops every round); dice and multiplier share one log line.
+- R50: the pill pulses with "能量快满了：x2 只要 1⚡" when energy would overflow, and a one-time coach mark explains it
+  (`localStorage zbmg.coach.pill`).
+- R39: `FX.versus` face-off when a duel starts (also for online guests).
+- R43: lobby 20 / 30 / 40 rounds, default 30, labelled 约 10 / 20 / 25 分钟.
+- R46: lap lines say `（x3 · 决胜翻倍 · 含逆袭 +$300）`, the comeback log line only when a streak starts, and the
+  80% comeback line is marked on both sides of the tug-of-war bar.
+- R18: online, the other person's decisions are shown like the computer's (ghost pad with their forecast, red raid
+  targets "甲 正在挑你的城市拆迁", the buyout of your city).
+
+**Everything else**: R4/R22 bounty label; R6 the lobby takes the saved game's settings and 继续上一局 says what it is
+(新的一局 asks before replacing it); R7 clock badge padding; R8/R23/R53 防护罩 wording in duel cards, wheel, choices
+and stop sheets, rules say 棋盘旁; R9 the automatic speed-up ends with its game; R10 render on pass/home/noup/again;
+R11 the skipped turn names its cause; R12 the chosen multiplier is shown, 决胜翻倍 separately; R13 delta placement;
+R19 a reload rejoins the room automatically (the join sheet otherwise leads with 回到房间 XXXX); R20 离线 marking;
+R24 观战中 tag; R29 GO no longer covers the card text; R30 titles shrink instead of clipping, the frame uses the full
+phone width when the board is height-limited; R31 an 11 px floor, the option strip hidden on phones; R35 low cash
+turns red with 危险; R36 display type on main buttons, SVG rule icons; R37 sticky close bar in sheets; R38 page
+buttons hidden under the victory card, compact card on short screens; R51 no multiplier badge on cards that don't
+move money.
