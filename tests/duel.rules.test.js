@@ -184,6 +184,18 @@ test('bounties: claim, prize, energy event, refill with a different id; double /
   assert.strictEqual(big.m, 2);
 });
 
+test('double bounty prize: a raid right away, then the move continues', () => {
+  const { st } = game({ setup: (st) => { setBounties(st, ['double', 'pot', 'game']); st.owner[21] = 1; st.level[21] = 1; } });
+  dice(2, 2);
+  const evs = ZB.act(st, { type: 'roll' });
+  assert.strictEqual(find(evs, 'bounty').prize.raid, 1);
+  assert.deepStrictEqual(st.wait, { k: 'raid', p: 0, opts: [21] });
+  assert.ok(!find(evs, 'move'), 'raid comes before the move');
+  const ev2 = ZB.act(st, ZB.ai(st));
+  assert.strictEqual(ev2[0].t, 'raid');
+  assert.ok(find(ev2, 'move'));
+});
+
 test('toll bounty goes to the owner, unmultiplied', () => {
   const { st } = game({ setup: (st) => { st.owner[29] = 1; st.players[0].pos = 25; setBounties(st, ['toll', 'pot', 'game']); } });
   dice(1, 3);

@@ -7,13 +7,14 @@ The items below are clarifications and **additive** extras.
 
 - **Duel numbers live in `ZB.DUEL`** (and bounty text/prizes in `ZB.BOUNTIES`). Read them; don't hard-code.
   Tuned values that differ from the SPEC §2 starting points: buyout factor **1.5×** (spec 2×), comeback lap bonus
-  **+$250** (spec +$50), duel tolls **×1.25**. Reasons are in "Tuning decisions" below.
+  **+$250** (spec +$50), duel tolls **×1.25**, x2 costs **1⚡** (spec 2⚡; x3 4⚡, x5 7⚡ unchanged), bounty `double`
+  prize **2⚡ + a raid** (spec 3⚡), `card` bounty needs 1 draw. Reasons are in "Tuning decisions" below.
 - **Duel tolls**: `ZB.toll(s, i)` already returns the duel toll when `s` is a duel state or snapshot (it has
   `mode:'duel'`). For toll tables use `ZB.cityToll(price, lv, k, s)` — the new optional 4th argument makes it a duel
   toll — and `ZB.parkFee(nParks, s)` for park fees (instead of `RULES.park[n-1]`). Classic calls are unchanged.
 - `wait.mults` on a duel roll lists the multipliers of the phase (`[1,2,3]`, final `[1,2,3,5]`), **not** filtered by
   energy, so the UI can grey out what the player cannot afford. Costs: `ZB.DUEL.multCost` (`{1:0,2:2,3:4,5:7}`).
-  An unaffordable or unknown `m` in `{type:'roll', m}` is played as x1. `mult` is emitted on every duel roll (also x1).
+  An unaffordable or unknown `m` in `{type:'roll', m}` is played as x1. (The SPEC's 2⚡ for x2 is now 1⚡.) `mult` is emitted on every duel roll (also x1).
 - Duel wheel: `ZB.WHEEL_DUEL` (or `ZB.wheelOf(st)`) — `WHEEL` with 谢谢参与 replaced by `{ b:'拆迁队', k:'raid' }`.
   The `wheel` event's `seg` indexes that list in a duel.
 - New card kinds (duel only, appended with `duel: true`, never dealt in classic so classic indexes are unchanged):
@@ -22,7 +23,9 @@ The items below are clarifications and **additive** extras.
 - **Bounties** in `st.bounties` / snapshot also carry `ttl` (rounds left before an unclaimed bounty is swapped).
   At the start of each round `ttl` drops; at 0 the slot gets a new bounty: `bounty-new { b, id, expired: true }`
   (no `bounty` event before it). `ZB.BOUNTIES[id] = { x, need, prize }`.
-- `bounty` event: `prize` always has all three keys `{cash, energy, shield}`. If the claimant is the mover and the move
+- **Raid as a bounty prize**: `prize.raid` (1 for `double`). After `bounty`/`bounty-new` the engine starts the raid
+  right away: a `raid` wait for the claimant (or `raid-miss` if the opponent owns no city), before the move goes on.
+- `bounty` event: `prize` always has the keys `{cash, energy, shield, raid}`. If the claimant is the mover and the move
   has a multiplier, the **cash** part is multiplied (it is cash won by the move) and the event has `m`. When the prize
   has energy, an `energy` event (`why:'bounty'`) follows; the shield is not announced separately. Then `bounty-new`.
 - `lap` in a duel may carry `cb` (the comeback bonus included in `amt`), `x` (final ×2) and `m`.
@@ -37,7 +40,8 @@ The items below are clarifications and **additive** extras.
   `buy` counts buyouts too; `park` = landing on any park; `pot` = landing on Hawaii; `game` = choosing a carnival
   game; `up` = paid and free (card) upgrades; `toll` = the owner collecting a toll (not when a shield blocked it);
   `double`, `big`, `mult` are checked right after `dice`.
-- Buyout is offered only after a toll was actually paid (not when a shield blocked it), on a city (not a park).
+- Buyout is offered only after a toll was actually paid (not when a shield blocked it), on a city (not a park),
+  and only if no other decision is pending at that moment.
 - Comeback check uses worth plus the player's net buyout premium (price above invested value), so buying out cannot
   be used to fall behind on purpose. Hidden per-player fields `cb` and `prem` exist in duel state.
 
@@ -69,33 +73,36 @@ every game ends.
 
 ## Final stats (2000 seeded AI-vs-AI duels, 15 rounds)
 
-| stat | value |
-|---|---|
-| turns per game | 30 (fixed by rounds; 34.2 rolls incl. doubles) |
-| win reasons | rounds 97.7%, bankruptcy 2.1%, monopoly 0.2% |
-| seat 0 wins | 50.5% |
-| player trailing at the start of round 10 wins | **38.1%** |
-| games with a lead change in the final phase | **49.7%** (0.82 final-phase lead changes per game) |
-| lead changes per game | 5.0 |
-| close games (margin < 15% of total worth) | 48.6% |
-| bounties claimed per game | **14.3** (10th percentile 9) |
-| multiplier use (share of rolls) | x1 52.3%, x2 6.6%, x3 37.9%, x5 3.2% |
-| raids per game (+ blocked / + miss) | 0.89 (+0.03 / +0.20) |
-| buyouts per game (offers) | 2.27 (3.44) |
-| tolls blocked by a shield per game | 0.80 |
-| comeback turns per game | 5.9 |
-| single cash moments ≥ $500 per game | 4.0 |
-| median biggest toll in a game | $675 |
-| trip fund wins per game | 1.18 |
-| bank income / tolls per game | $10.2k / $1.7k |
+| stat | value | orchestrator target |
+|---|---|---|
+| turns per game | 30 (fixed by rounds; 34.2 rolls incl. doubles) | ≈ 30 |
+| win reasons | rounds 98.6%, bankruptcy 1.4%, monopoly 0.05% | |
+| seat 0 wins | 49.3% | |
+| player trailing at the start of round 10 wins | **36.7%** | 35–40% |
+| games with a lead change in the final phase | **48.8%** (0.82 final-phase lead changes per game) | ≥ 45% |
+| lead changes per game | 5.0 | |
+| close games (margin < 15% of total worth) | **45.6%** | ≥ 40% |
+| bounties claimed per game | **15.0** (10th percentile 10) | ≈ 9 (owner: ≥ 8) |
+| multiplier use (share of rolls) | x1 44.7%, **x2 14.8%**, x3 36.7%, x5 3.8% | x2 well above 1% |
+| raids per game (+ blocked / + miss) | **2.02** (+0.24 / +0.31) | ≥ 1.5 |
+| buyouts per game (offers) | **2.12** (3.23) | ≥ 1 |
+| shield blocks per game (tolls + raids) | **1.14** (0.90 + 0.24) | ≥ 0.8 |
+| comeback turns per game | 6.4 | |
+| single cash moments ≥ $500 per game | 4.0 | |
+| median biggest toll in a game | $630 | |
+| trip fund wins per game | 1.21 | |
+| bank income / tolls per game | $11.0k / $1.5k | |
 
-12 rounds: 27.4 rolls, trailing-at-R10 wins 36.5%, final lead change in 60% of games, 11.1 bounties.
-20 rounds: 45.4 rolls, trailing-at-R10 wins 41.9%, final lead change in 41% of games, 19.6 bounties, 5.6% busts.
+Bounties are above the ≈ 9 the orchestrator suggested: I kept 15 because the owner asked for very frequent small
+wins (target ≥ 8) and nothing else suffers; `DUEL.bountyTtl` 4 → 6 would bring it down if playtests feel it is too much.
 
-AI head-to-head (1000–8000 games, seats alternated; win % of the full AI):
-vs a naive duel player (always x1, never buys out or raids at the corner) **75%**, vs never multiplying 74%,
-vs always x3 when affordable 55%, vs never buying out 51%, vs always buying out 49% (noise), vs random raid target 51%.
-So the multiplier decision is where the skill is, and the AI plays it well.
+12 rounds: 27.4 rolls, trailing-at-R10 wins 35%, final lead change in 59% of games, 11.5 bounties, 1.6 raids, 1.0 buyouts.
+20 rounds: 45.5 rolls, trailing-at-R10 wins 42%, final lead change in 37% of games, 20.7 bounties, 2.8 raids, 4.0 buyouts, 4.5% busts.
+
+AI head-to-head (2000 games per line, seats alternated; win % of the full AI):
+vs a naive duel player (always x1, never buys out or raids at the corner) **75.6%**, vs never multiplying 73%,
+vs always x3 when affordable 56.5%, vs never buying out 52.8%, vs always buying out 50%, vs never raiding at the
+corner 50%, vs random raid target 50%. The multiplier decision is where the skill is, and the AI plays it well.
 
 ## Tuning decisions (in the order they were made)
 
@@ -132,9 +139,14 @@ So the multiplier decision is where the skill is, and the AI plays it well.
    right spots; with the AI's buyout weight re-fitted (×4, beats ×2 by 2.8 points, equal to ×8) there are 2.3
    buyouts per game, seat balance improved (52.6% → 50.5%) and trailing-at-R10 wins rose 35.7% → 38.1%.
    Landmarks stay immune, which keeps "build up to be safe" meaningful.
-10. Multiplier costs stay at the spec's 2/4/7⚡. 1/4/7 raised multiplier use to 57% of rolls (x2 15%) but makes x2
-    nearly free; 2/5/8 made x2 more common but fewer multiplied rolls overall. Energy income +2/turn and cap 12 kept.
-11. Checked and left alone (no measurable gain): energy +3/turn, cap 15, x5 at 5–6⚡, final tolls ×3 (more busts,
+10. Multiplier costs: kept 2/4/7⚡ at first (see 11 for the change to 1/4/7). 2/5/8 made x2 more common but fewer
+    multiplied rolls overall; 1/3/6 only reached 8.7% x2. Energy income +2/turn and cap 12 kept.
+11. **Orchestrator targets (raids ≥ 1.5, x2 use, buyouts ≥ 1).** Even an AI that always raids at the fly corner
+    tops out at ~1.1 raids per game: cards are drawn ~2× per game and the wheel ~0.5×. So the `double` bounty prize
+    became 2⚡ + a raid (was 3⚡): raids 0.9 → 1.8. x2 now costs 1⚡: x2 is the cheap safe bet, x3 (4⚡) the bold
+    one, x2 use 6.6% → 14.8%, multiplied rolls 48% → 55%. The AI raids at the fly corner more readily
+    (`raidFly` 1.5 → 4; equal strength, more raids) → 2.0 raids per game. Busts fell to 1.4%, close games 46%.
+12. Checked and left alone (no measurable gain): energy +3/turn, cap 15, x5 at 5–6⚡, final tolls ×3 (more busts,
     fewer final lead changes), AI energy value 14–32, AI risk 0.6–1.7, AI reserve for buying.
 
 Not done / ideas: the duel economy is cash-rich in the second half (both players hold ~$4.5k at round 8), so buying

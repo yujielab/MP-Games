@@ -29,7 +29,7 @@ const ZB = (() => {
     energy0: 5,                    // ⚡ at the start
     energyTurn: 2,                 // ⚡ at the start of each own turn
     energyMax: 12,
-    multCost: { 1: 0, 2: 2, 3: 4, 5: 7 },
+    multCost: { 1: 0, 2: 1, 3: 4, 5: 7 },  // x2 tuned from 2⚡ to 1⚡ so it is the cheap, safe bet and x3 the bold one
     mults: [1, 2, 3],
     multsFinal: [1, 2, 3, 5],
     potUp: 20,                     // trip fund growth at the start of every turn
@@ -54,7 +54,7 @@ const ZB = (() => {
     lap:    { x: '经过起点', need: 1, prize: { cash: 120, energy: 1 } },
     buy:    { x: '买下 2 处产业', need: 2, prize: { cash: 200 } },
     up:     { x: '升级一次城市', need: 1, prize: { cash: 150, energy: 1 } },
-    double: { x: '掷出对子', need: 1, prize: { energy: 3 } },
+    double: { x: '掷出对子', need: 1, prize: { energy: 2, raid: 1 } },
     big:    { x: '一次掷出 10 点以上', need: 1, prize: { cash: 120, energy: 2 } },
     card:   { x: '抽一张机会/命运卡', need: 1, prize: { cash: 80, shield: 1 } },
     park:   { x: '停在国家公园', need: 1, prize: { cash: 100, energy: 2 } },
@@ -390,7 +390,7 @@ const ZB = (() => {
     }
   }
   function claim(st, pid, b, emit) {
-    const p = st.players[pid], B = st.bounties[b], pr = Object.assign({ cash: 0, energy: 0, shield: 0 }, B.prize);
+    const p = st.players[pid], B = st.bounties[b], pr = Object.assign({ cash: 0, energy: 0, shield: 0, raid: 0 }, B.prize);
     const m = multFor(st, pid), d = { p: pid, b, id: B.id, prize: pr };
     if (m > 1 && pr.cash && DUEL.bountyMult) { pr.cash *= m; d.m = m; } // cash won during a multiplied move is multiplied too
     if (pr.cash) p.cash += pr.cash;
@@ -400,6 +400,8 @@ const ZB = (() => {
     if (pr.energy) emit('energy', { p: pid, amt: pr.energy, n: p.energy, why: 'bounty' });
     st.bounties[b] = newBounty(st);
     emit('bounty-new', { b, id: st.bounties[b].id });
+    // a raid prize is played right away (or as soon as the current decision is made)
+    if (pr.raid) { if (!st.wait) startRaid(st, p, emit); else st.queue.unshift({ op: 'raid', p: pid }); }
     // a fresh 'trio' can already be met
     if (st.bounties[b].id === 'trio') checkOwn(st, emit, pid);
   }
@@ -570,6 +572,11 @@ const ZB = (() => {
   }
 
   const OPS = {
+    raid(st, op, emit) {
+      const p = st.players[op.p];
+      if (!p.out) startRaid(st, p, emit);
+    },
+
     turn(st, op, emit) {
       const p = st.players[st.cur];
       st.rolls = 0;
@@ -718,7 +725,7 @@ const ZB = (() => {
         if (duel(st) && op.why === 'toll' && typeof op.to === 'number') {
           progress(st, op.to, 'toll', emit);
           const i = op.i;
-          if (!st.over && SPACES[i].t === 'city' && st.owner[i] === op.to && st.level[i] < RULES.maxLv) {
+          if (!st.over && !st.wait && SPACES[i].t === 'city' && st.owner[i] === op.to && st.level[i] < RULES.maxLv) {
             const cost = buyoutCost(st, i);
             if (p.cash >= cost) st.wait = { k: 'buyout', p: p.id, i, cost };
           }
@@ -924,7 +931,7 @@ const ZB = (() => {
   // ---- duel AI
   const DICE = [0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1].map((k) => k / 36); // P(sum)
   const VISIT = 0.038;                // chance a given stop is landed on in one turn: 1/30 × ~1.14 rolls
-  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 4, raidFly: 1.5, reserve: 1 };
+  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 4, raidFly: 4, reserve: 1 };
   const turnsLeft = (st) => Math.max(0, st.rounds - st.round) + 1; // own turns left, this one included
 
   // Cash the mover can expect from landing on i, before the multiplier, in relative terms:
