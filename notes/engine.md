@@ -43,6 +43,12 @@ The items below are clarifications and **additive** extras.
 - **Hi-lo payout fields** (duel only): the `hilo` wait has `pay` = what `stop` would pay right now (Vegas: stake back
   + winnings above it × multiplier; carnival: win × multiplier); a running (not done) `hilo` event has the same `pay`.
   A lost Vegas stake is added to the trip fund *before* the `hilo` event, which then carries `lost` (the stake).
+- **`ZB.forecast` stop values**: each stop has `mp` (the x1 part the move multiplier scales: tolls incl. the final
+  factor, lap pay, gas, pot, bounty cash) and `fp` (the part it does not: comeback lap bonus, final snow fine); the
+  cash at multiplier m is exactly `m * mp + fp` (`amt` = `mp + fp`). Stops with `react: true` (owner has the energy to
+  加价) also have `reactByMult: { m: cash }`, the value if the owner raises the toll (a ready number per m because
+  the engine rounds the raised toll to $5). `byMult[m]` also has `worstReact` / `worstReactI`. A test lands on every
+  deterministic stop at every multiplier and checks these against the real cash change.
 - **Strict action validation** (classic and duel): `yes` must be a boolean (buy, up, bet, buyout); `fly.to` must be
   `null` or one of `opts`; `answer.a`, `sell.i`, `raid.i` must be integers in range (`sell.i` an own property,
   `raid.i` in `opts`); a duel `roll.m` must be omitted or one of `mults` (unaffordable still plays as x1);

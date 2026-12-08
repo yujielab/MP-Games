@@ -423,13 +423,14 @@ const ZB = (() => {
   }
   // Progress on bounty `id` for player pid; claims it when complete.
   // noMult: the bounty was not completed by the move itself (e.g. a refill that is met on the spot).
-  function progress(st, pid, id, emit, n, noMult) {
+  // only: if given, a Set of the bounty objects that may progress (e.g. those on the board before the dice were thrown)
+  function progress(st, pid, id, emit, n, noMult, only) {
     if (!duel(st) || st.over) return;
     const p = st.players[pid];
     if (p.out) return;
     for (let b = 0; b < st.bounties.length; b++) {
       const B = st.bounties[b];
-      if (B.id !== id) continue;
+      if (B.id !== id || (only && !only.has(B))) continue;
       const before = B.have[pid];
       B.have[pid] = Math.min(B.need, B.have[pid] + (n || 1));
       if (B.have[pid] >= B.need) claim(st, pid, b, emit, noMult);
@@ -948,9 +949,11 @@ const ZB = (() => {
       st.wait = null;
       emit('dice', { p: p.id, d: st.dice.slice() });
       if (duel(st)) {
-        if (st.dice[0] === st.dice[1]) progress(st, p.id, 'double', emit);
-        if (st.dice[0] + st.dice[1] >= 10) progress(st, p.id, 'big', emit);
-        if (st.mult > 1) progress(st, p.id, 'mult', emit);
+        // only bounties that were on the board when the dice were thrown: a refill is not won by the same roll
+        const onBoard = new Set(st.bounties);
+        if (st.dice[0] === st.dice[1]) progress(st, p.id, 'double', emit, 1, false, onBoard);
+        if (st.dice[0] + st.dice[1] >= 10) progress(st, p.id, 'big', emit, 1, false, onBoard);
+        if (st.mult > 1) progress(st, p.id, 'mult', emit, 1, false, onBoard);
       }
       st.queue.unshift({ op: 'move', p: p.id, n: st.dice[0] + st.dice[1] }, { op: 'land', p: p.id }, { op: 'after', p: p.id });
     } else if (w.k === 'buy') {
@@ -1116,14 +1119,14 @@ const ZB = (() => {
     const stops = [], parts = [];
     for (let sum = 2; sum <= 12; sum++) {
       const to = (p.pos + sum) % N, lap = p.pos + sum >= N, sp = SPACES[to];
-      let mp = 0, fp = 0, kind = 'other', react = false;
+      let mp = 0, fp = 0, kind = 'other', react = false, tollX1 = 0;
       if (sp.t === 'city' || sp.t === 'park') {
         const o = s.owner[to];
         if (o < 0) kind = 'buy';
         else if (o === pid) kind = 'own';
         else {
           kind = 'toll';
-          if (!p.shield) mp -= fin ? finalTollOf(toll(s, to)) : toll(s, to);
+          if (!p.shield) { tollX1 = fin ? finalTollOf(toll(s, to)) : toll(s, to); mp -= tollX1; }
           react = isDuel && sp.t === 'city' && !p.shield && (s.players ? s.players[o].energy : s.energy[o]) >= DUEL.reactCost;
         }
       } else if (sp.t === 'chance' || sp.t === 'fate') kind = 'card';
@@ -1139,23 +1142,31 @@ const ZB = (() => {
         if (bc > 0) kind = 'bounty';
         else if (lap && (kind === 'own' || kind === 'other')) kind = 'lap';
       }
-      const stop = { i: to, p: DICE[sum], kind, amt: mp + fp };
+      const stop = { i: to, p: DICE[sum], kind, amt: mp + fp, mp, fp };
       if (lap) stop.lap = true;
-      if (react) stop.react = true;
       stops.push(stop);
-      parts.push({ mp, fp });
+      parts.push({ mp, fp, tollX1: react ? tollX1 : 0 });
     }
+    const ms = isDuel ? (fin ? DUEL.multsFinal : DUEL.mults) : [1];
+    // 加价 stops: the value per multiplier if the owner raises the toll (×reactFactor, rounded to $5 like the engine)
+    parts.forEach((x, k) => {
+      if (!x.tollX1) return;
+      stops[k].react = true;
+      stops[k].reactByMult = {};
+      for (const m of ms) stops[k].reactByMult[m] = m * x.mp + x.fp - (round5(m * x.tollX1 * DUEL.reactFactor) - m * x.tollX1);
+    });
     const byMult = {};
-    for (const m of isDuel ? (fin ? DUEL.multsFinal : DUEL.mults) : [1]) {
-      let ev = 0, safe = 0, best = -Infinity, worst = Infinity, bestI = -1, worstI = -1;
+    for (const m of ms) {
+      let ev = 0, safe = 0, best = -Infinity, worst = Infinity, bestI = -1, worstI = -1, worstReact = Infinity, worstReactI = -1;
       parts.forEach((x, k) => {
-        const v = m * x.mp + x.fp;
+        const v = m * x.mp + x.fp, vr = x.tollX1 ? stops[k].reactByMult[m] : v;
         ev += stops[k].p * v;
         if (v >= 0) safe += stops[k].p;
         if (v > best) { best = v; bestI = stops[k].i; }
         if (v < worst) { worst = v; worstI = stops[k].i; }
+        if (vr < worstReact) { worstReact = vr; worstReactI = stops[k].i; }
       });
-      byMult[m] = { ev: Math.round(ev), best, worst, safe: Math.round(safe * 1000) / 1000, bestI, worstI };
+      byMult[m] = { ev: Math.round(ev), best, worst, safe: Math.round(safe * 1000) / 1000, bestI, worstI, worstReact, worstReactI };
     }
     return { stops, byMult };
   }

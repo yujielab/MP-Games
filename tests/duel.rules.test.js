@@ -607,6 +607,78 @@ test('matchPoint and lastRoll', () => {
   assert.strictEqual(ZB.lastRoll(ZB.snap(Object.assign(st, { round: 3 })), 1), true, 'works on a snapshot');
 });
 
+test('a bounty refilled during a roll is not claimed by the same roll (double / big / mult)', () => {
+  for (const [first, next] of [['mult', 'big'], ['double', 'big'], ['big', 'mult'], ['mult', 'double']]) {
+    const { st } = game({ setup: (st) => {
+      setBounties(st, [first, 'pot', 'game']);
+      st.decks.bounty = { list: [next, 'lap', 'up'], pos: 0 };
+    } });
+    dice(5, 5); // a pair, sum 10, rolled with x2: meets all three
+    const evs = ZB.act(st, { type: 'roll', m: 2 });
+    const claimed = evs.filter((e) => e.t === 'bounty').map((e) => e.id);
+    assert.deepStrictEqual(claimed, [first], `${first} then refill ${next}`);
+    assert.strictEqual(st.bounties[0].id, next);
+    assert.deepStrictEqual(st.bounties[0].have, [0, 0]);
+  }
+});
+
+test('forecast tile values match real landings: m × mp + fp, and reactByMult when the owner raises the toll', () => {
+  const pairs = { 2: [1, 1], 3: [1, 2], 4: [1, 3], 5: [1, 4], 6: [2, 4], 7: [3, 4], 8: [3, 5], 9: [4, 5], 10: [4, 6], 11: [5, 6], 12: [6, 6] };
+  const setups = [
+    // ordinary round: own city, opponent cities (with and without energy to 加价), passing start, gas, pot bounty
+    { pos: 25, rounds: 30, round: 5, cb: false },
+    { pos: 2, rounds: 30, round: 5, cb: false },
+    { pos: 12, rounds: 30, round: 5, cb: false },
+    // final phase (tolls × finalToll, lap × 2, snow fine) with a comeback lap
+    { pos: 20, rounds: 3, round: 3, cb: true },
+    { pos: 26, rounds: 3, round: 3, cb: true },
+  ];
+  let checked = 0;
+  for (const S of setups) {
+    for (const react of [false, true]) {
+      const make = () => {
+        const { st } = game({ rounds: S.rounds, react: true, setup: (st) => {
+          st.round = S.round; st.final = st.round >= st.finalFrom;
+          for (const i of [1, 5, 10, 16, 17, 21, 24, 29]) { if (ZB.SPACES[i].t === 'city' || ZB.SPACES[i].t === 'park') { st.owner[i] = 1; st.level[i] = i % 4; } }
+          st.owner[27] = 0; st.owner[4] = 1;
+          st.players[0].pos = S.pos; st.players[0].cash = 20000; st.players[1].energy = react ? 6 : 0;
+          setBounties(st, ['pot', 'game', 'up']);
+        } });
+        st.players[0].cb = S.cb; // the forecast reads the turn's comeback flag from the state
+        return st;
+      };
+      const f = ZB.forecast(make(), 0);
+      for (const stop of f.stops) {
+        if (['chance', 'fate', 'fun'].includes(ZB.SPACES[stop.i].t)) continue; // random outcomes (card / carnival)
+        const sum = (stop.i - S.pos + 30) % 30 || 30;
+        for (const m of Object.keys(f.byMult).map(Number)) {
+          const st = make();
+          if (st.players[0].energy < ZB.DUEL.multCost[m]) st.players[0].energy = 12;
+          const cash0 = st.players[0].cash;
+          dice(...pairs[sum]);
+          ZB.act(st, { type: 'roll', m });
+          // answer the follow-up decisions without moving money: decline buys, upgrades, flights, bets; the owner reacts as asked
+          let guard = 0;
+          while (st.wait && guard++ < 10 && !(st.wait.k === 'roll' && st.wait.p === 1)) {
+            const w = st.wait;
+            if (w.k === 'react') ZB.act(st, { type: 'react', yes: react });
+            else if (w.k === 'buy' || w.k === 'up' || w.k === 'bet' || w.k === 'buyout') ZB.act(st, { type: w.k, yes: false });
+            else if (w.k === 'fly') ZB.act(st, { type: 'fly', to: null });
+            else if (w.k === 'roll') break; // a doubles re-roll: the move is over
+            else assert.fail('unexpected wait ' + w.k);
+          }
+          const got = st.players[0].cash - cash0;
+          const want = react && stop.react ? stop.reactByMult[m] : m * stop.mp + stop.fp;
+          assert.strictEqual(got, want, `stop ${stop.i} (${stop.kind}) at x${m}${react ? ' with 加价' : ''}: forecast ${want}, real ${got}`);
+          if (m === 1) assert.strictEqual(stop.amt, stop.mp + stop.fp);
+          checked++;
+        }
+      }
+    }
+  }
+  assert.ok(checked > 100, 'checked ' + checked);
+});
+
 test('every duel wait has an AI answer the engine accepts', () => {
   const kinds = {};
   for (let g = 0; g < 200; g++) {
