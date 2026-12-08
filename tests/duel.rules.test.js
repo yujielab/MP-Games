@@ -607,6 +607,21 @@ test('matchPoint and lastRoll', () => {
   assert.strictEqual(ZB.lastRoll(ZB.snap(Object.assign(st, { round: 3 })), 1), true, 'works on a snapshot');
 });
 
+test('a bounty refilled during a roll is not claimed by the same roll (double / big / mult)', () => {
+  for (const [first, next] of [['mult', 'big'], ['double', 'big'], ['big', 'mult'], ['mult', 'double']]) {
+    const { st } = game({ setup: (st) => {
+      setBounties(st, [first, 'pot', 'game']);
+      st.decks.bounty = { list: [next, 'lap', 'up'], pos: 0 };
+    } });
+    dice(5, 5); // a pair, sum 10, rolled with x2: meets all three
+    const evs = ZB.act(st, { type: 'roll', m: 2 });
+    const claimed = evs.filter((e) => e.t === 'bounty').map((e) => e.id);
+    assert.deepStrictEqual(claimed, [first], `${first} then refill ${next}`);
+    assert.strictEqual(st.bounties[0].id, next);
+    assert.deepStrictEqual(st.bounties[0].have, [0, 0]);
+  }
+});
+
 test('every duel wait has an AI answer the engine accepts', () => {
   const kinds = {};
   for (let g = 0; g < 200; g++) {

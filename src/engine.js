@@ -423,13 +423,14 @@ const ZB = (() => {
   }
   // Progress on bounty `id` for player pid; claims it when complete.
   // noMult: the bounty was not completed by the move itself (e.g. a refill that is met on the spot).
-  function progress(st, pid, id, emit, n, noMult) {
+  // only: if given, a Set of the bounty objects that may progress (e.g. those on the board before the dice were thrown)
+  function progress(st, pid, id, emit, n, noMult, only) {
     if (!duel(st) || st.over) return;
     const p = st.players[pid];
     if (p.out) return;
     for (let b = 0; b < st.bounties.length; b++) {
       const B = st.bounties[b];
-      if (B.id !== id) continue;
+      if (B.id !== id || (only && !only.has(B))) continue;
       const before = B.have[pid];
       B.have[pid] = Math.min(B.need, B.have[pid] + (n || 1));
       if (B.have[pid] >= B.need) claim(st, pid, b, emit, noMult);
@@ -948,9 +949,11 @@ const ZB = (() => {
       st.wait = null;
       emit('dice', { p: p.id, d: st.dice.slice() });
       if (duel(st)) {
-        if (st.dice[0] === st.dice[1]) progress(st, p.id, 'double', emit);
-        if (st.dice[0] + st.dice[1] >= 10) progress(st, p.id, 'big', emit);
-        if (st.mult > 1) progress(st, p.id, 'mult', emit);
+        // only bounties that were on the board when the dice were thrown: a refill is not won by the same roll
+        const onBoard = new Set(st.bounties);
+        if (st.dice[0] === st.dice[1]) progress(st, p.id, 'double', emit, 1, false, onBoard);
+        if (st.dice[0] + st.dice[1] >= 10) progress(st, p.id, 'big', emit, 1, false, onBoard);
+        if (st.mult > 1) progress(st, p.id, 'mult', emit, 1, false, onBoard);
       }
       st.queue.unshift({ op: 'move', p: p.id, n: st.dice[0] + st.dice[1] }, { op: 'land', p: p.id }, { op: 'after', p: p.id });
     } else if (w.k === 'buy') {
