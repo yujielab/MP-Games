@@ -1062,7 +1062,7 @@
   function stopClock() {
     clearTimeout(clock.timer); clearInterval(clock.tick);
     if (clock.ring) { try { clock.ring.stop(); } catch (err) { /* gone */ } }
-    if (clock.el) { clock.el.classList.remove('clocked', 'hurry'); clock.el.removeAttribute('data-left'); }
+    if (clock.el) { clock.el.classList.remove('clocked', 'hurry'); clock.el.removeAttribute('data-left'); if (clock.el.classList.contains('tclock')) clock.el.remove(); }
     clock.ring = null; clock.el = null; clock.end = 0;
   }
   // the ring goes round whatever is the main control right now (it moves when the buttons are redrawn)
@@ -1075,7 +1075,13 @@
   }
   function clockAttach() {
     if (!clock.end) return;
-    const el = clockTarget();
+    let el = clockTarget();
+    // a wide button gets a small round clock in its corner; the round GO wears the ring itself
+    if (el && !el.classList.contains('go')) {
+      let t = el.querySelector(':scope > .tclock');
+      if (!t) { t = document.createElement('span'); t.className = 'tclock'; t.setAttribute('aria-hidden', 'true'); el.appendChild(t); }
+      el = t;
+    }
     if (!el || el === clock.el) return;
     if (clock.ring) { try { clock.ring.stop(); } catch (err) { /* gone */ } }
     if (clock.el) clock.el.classList.remove('clocked', 'hurry');
@@ -1095,8 +1101,7 @@
       const left = clock.end - Date.now(), sec = Math.ceil(left / 1000);
       if (!clock.el || !clock.el.isConnected) { clock.el = null; clockAttach(); }
       if (clock.ring && clock.ring.set) { try { clock.ring.set(Math.max(0, left) / DECIDE_MS); } catch (err) { /* fine */ } }
-      if (clock.el && sec <= 10) { clock.el.dataset.left = Math.max(0, sec); clock.el.classList.toggle('hurry', sec <= 5); }
-      if (sec <= 5 && sec < clock.last && sec > 0) fx('sfx', 'tick');
+      if (clock.el && (sec <= 10 || clock.el.classList.contains('tclock'))) { clock.el.dataset.left = Math.max(0, sec); clock.el.classList.toggle('hurry', sec <= 5); }
       clock.last = sec;
     }, 200);
     clock.timer = setTimeout(() => { stopClock(); onTimeout(); }, ms);
