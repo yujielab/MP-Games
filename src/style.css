@@ -631,3 +631,10 @@ button{margin:0;font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-
 .rows.guide.duel-guide li{grid-template-columns:34px minmax(0,1fr)}
 .rows.guide.duel-guide .gi{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--g);color:#fff;font:700 18px/1 var(--f-num);box-shadow:inset 0 -2px 0 rgba(0,0,0,.2)}
 .sheet h3.duel-h{margin-top:22px;padding:6px 12px;border-radius:10px;background:linear-gradient(135deg,#2a2f6b,#7a1f3d);color:var(--yellow)}
+.seg span.two{display:grid;place-items:center;align-content:center;gap:.05em;height:2.6em;line-height:1}
+.seg span.two small{font:400 .5em/1 var(--f-body);opacity:.7}
+.bty.expired{animation:bexp .45s ease-in forwards}
+@keyframes bexp{to{transform:scale(.85) rotate(-3deg);opacity:0;filter:grayscale(1)}}
+.bty .bprize .pr{color:var(--bad)}
+.rw-raid{display:grid;place-items:center;width:100%;height:100%;color:#c8322b}
+.rw-raid .ico{width:70%;height:70%}
