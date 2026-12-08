@@ -357,7 +357,9 @@
     void board.offsetWidth;
     board.classList.add('sweep');
     clearTimeout(sweepTimer);
-    sweepTimer = setTimeout(() => board.classList.remove('sweep'), 1700);
+    // ?debug: a read-only look at the replay state, for automated tests
+  if (/[?&]debug\b/.test(location.search)) window.__zbui = () => ({ busy, run, seq: net.seq, queue: net.queue.length, inbox: net.inbox.length, host: amHost(), wait: st && st.wait, round: st && st.round, clock: clock.end ? clock.end - Date.now() : 0 });
+  sweepTimer = setTimeout(() => board.classList.remove('sweep'), 1700);
   }
 
   function say(html) {
