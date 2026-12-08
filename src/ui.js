@@ -1194,6 +1194,7 @@
   }
   function clockAttach() {
     if (!clock.end) return;
+    if (!sheet.hidden && !sheet.dataset.modal) return; // not over a menu or the rules
     let el = clockTarget();
     // a wide button gets a small round clock in its corner; the round GO wears the ring itself
     if (el && !el.classList.contains('go')) {
@@ -1285,7 +1286,10 @@
     }
     const id = run, at = net.seq;
     startClock(() => {
-      if (id !== run || busy || !st || !st.wait || !amHost() || decider(st.wait.p) !== 'away' || net.seq !== at) return;
+      if (id !== run || busy || !st || !st.wait || !amHost() || net.seq !== at) return;
+      // the seat has been gone long enough that the computer now plays it: let it
+      if (decider(st.wait.p) === 'ai') { step(); return; }
+      if (decider(st.wait.p) !== 'away') return;
       const p = st.wait.p;
       say(`${who(p)} 超时，电脑代为决定。`);
       const evs = ZB.act(st, timeoutAct(st));
@@ -1296,7 +1300,7 @@
 
   // `auto`: the computer's own move or a timeout. Anything else is a tap on this device, and only counts when this
   // device makes the current decision.
-  function dispatch(a, auto) {
+  function dispatch(a, auto, timedOut) {
     if (busy || !st || st.over || !st.wait) return;
     const p = st.wait.p;
     if (!auto && decider(p) !== 'me') return;
@@ -1308,14 +1312,14 @@
       endPick();
       stopClock();
       wait(p);
-      send({ t: 'act', a, seq: net.seq });
+      send({ t: 'act', a: timedOut ? Object.assign({ auto: true }, a) : a, seq: net.seq });
       return;
     }
     endPick();
     stopClock();
     if (decider(p) !== 'me') wait(p); else buttons([]);
     const evs = ZB.act(st, a);
-    if (net.on) broadcast(evs);
+    if (net.on) broadcast(evs, false, timedOut ? { timeout: p } : null);
     playEvents(evs);
   }
 
@@ -1389,7 +1393,7 @@
     // in a duel nobody can stall: when the clock runs out the computer makes this call
     if (isDuel()) {
       const id = run, at = w;
-      startClock(() => { if (id === run && !busy && st && st.wait === at) { if (w.k !== 'react') say(`${who(p)} 超时，电脑代为决定。`); dispatch(timeoutAct(st), true); } }, w.k === 'react' ? reactMs() : DECIDE_MS, undefined, clockKey(w));
+      startClock(() => { if (id === run && !busy && st && st.wait === at) { if (w.k !== 'react') say(`${who(p)} 超时，电脑代为决定。`); dispatch(timeoutAct(st), true, true); } }, w.k === 'react' ? reactMs() : DECIDE_MS, undefined, clockKey(w));
       // tell the host this prompt is on screen now, so its backstop clock counts from here
       if (net.on && !amHost()) send({ t: 'act', a: { type: 'seen' }, seq: net.seq });
     }
@@ -1783,6 +1787,8 @@
   // ------------------------------------------------------------------ sheets
   function openSheet(html, modal) {
     if (sheet.hidden) lastFocus = document.activeElement;
+    // the countdown ring is drawn above everything: it goes while a menu or the rules are open
+    if (!modal && clock.ring) { try { clock.ring.stop(); } catch (err) { /* gone */ } clock.ring = null; if (clock.el) clock.el.classList.remove('clocked'); clock.el = null; }
     sheetBody.innerHTML = html;
     sheet.dataset.modal = modal ? '1' : '';
     sheetX.hidden = !!modal;
@@ -1794,6 +1800,7 @@
     if (sheet.hidden) return;
     sheet.hidden = true;
     if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll: true });
+    clockAttach();
   }
   const softClose = () => { if (!sheet.dataset.modal) closeSheet(); };
 
@@ -2019,7 +2026,12 @@
     net.seats.forEach((x, p) => {
       if (!x || !x.cid || x.cid === net.cid) return;
       const here = present(x.cid);
-      if (!here && !net.gone[x.cid]) net.gone[x.cid] = Date.now();
+      if (!here && !net.gone[x.cid]) {
+        net.gone[x.cid] = Date.now();
+        // when the grace is over the computer takes the seat: make sure the game moves on then
+        const cid = x.cid, id = run;
+        setTimeout(() => { if (id === run && net.gone[cid] && st && !st.over && !busy && amHost() && st.wait) step(); }, GONE_MS + 200);
+      }
       if (here) delete net.gone[x.cid];
       if (chips[p]) chips[p].classList.toggle('off', !here);
       if (wasHere[p] !== undefined && wasHere[p] !== here && frame.dataset.mode === 'play') {
@@ -2143,8 +2155,11 @@
       const it = net.inbox.shift();
       if (!seat || it.from !== seat.cid || !it.a || typeof it.a !== 'object') continue;
       stopClock();
-      const evs = ZB.act(st, it.a);
-      broadcast(evs); // even an empty answer tells the guest to look again
+      const auto = !!it.a.auto;
+      const a = Object.assign({}, it.a); delete a.auto;
+      const evs = ZB.act(st, a);
+      if (auto && evs.length) say(`${who(w.p)} 超时，电脑代为决定。`);
+      broadcast(evs, false, auto && evs.length ? { timeout: w.p } : null); // even an empty answer tells the guest to look again
       playEvents(evs);
       return;
     }
@@ -2319,8 +2334,11 @@
     vs.querySelector('.vs-r').textContent = '回合';
   }
 
+  // a face-off or tally still on screen goes when the game it belongs to goes
+  function clearOverlays() { document.querySelectorAll('.fx-tally, .fx-vs').forEach((el) => el.remove()); }
   function showLobby() {
     run++;
+    clearOverlays();
     st = null;
     busy = false;
     endPick();
@@ -2384,6 +2402,7 @@
 
   let keepStats = false, autoFast = false;
   function newGame() {
+    clearOverlays();
     const duel = cfg.mode === 'duel';
     enter(ZB.newGame(duel ? { mode: 'duel', players: lineup(), rounds: cfg.drounds } : { players: lineup(), rounds: cfg.rounds }), duel ? '双人对决开始，从肯尼迪机场出发。' : '大家从肯尼迪机场出发。');
     sweep();
@@ -2423,10 +2442,13 @@
     const mine = ZB.owned(st, win).sort((a, b) => ZB.toll(st, b) - ZB.toll(st, a));
     const rows = o.rank.map((r, k) =>
       `<li style="--pc:var(--p${r.p});--w:${r.out ? 0 : Math.round((r.worth / best) * 100)}%"><span class="place">${k + 1}</span><span>${SEATS[r.p].name}</span><span class="amt">${r.out ? '破产' : money(r.worth)}</span></li>`).join('');
-    setSign({
+    const finalSign = () => setSign({
       kind: 'turn', g: 'var(--card)', b: `var(--p${win})`, tab: '旅行结束', title: `${SEATS[win].name}赢了`, pic: mine.length ? mine[0] : st.players[win].pos, badge: badge(win),
       html: `<ol class="rank" aria-label="${o.why === 'last' ? '其他人都破产了' : `走完 ${st.round} 回合，按现金加产业排名`}">${rows}</ol>`,
     });
+    // in a duel the result waits for the tally
+    if (isDuel() && o.rank.length > 1 && !reduced) setSign({ kind: 'turn', g: 'var(--card)', b: 'var(--paint)', tab: '旅行结束', title: '结算中…', pic: st.players[win].pos, text: '两边的身家正在清点。' });
+    else finalSign();
     let list;
     if (net.on) {
       list = amHost()
@@ -2436,7 +2458,7 @@
     // a duel settles with both worths counting up side by side and the margin stamped, then the card; the buttons
     // come with the card, so nothing can be pressed during the tally
     buttons([]);
-    const id = run, done = () => { if (id === run && st && st.over) { buttons(list); showVictory(o, list); } };
+    const id = run, done = () => { if (id === run && st && st.over) { finalSign(); buttons(list); showVictory(o, list); } };
     if (isDuel() && o.rank.length > 1 && !reduced) {
       const v = verdict(o), side = (p) => ({ name: SEATS[p].name, color: `var(--p${p})`, amount: v.worth(p) });
       upTo(fx('tally', { left: side(0), right: side(1), margin: Math.abs(v.margin), winner: v.tie ? null : v.win === 0 ? 'left' : 'right', stamp: v.stamp, title: '终局结算' }), 2400).then(done);
