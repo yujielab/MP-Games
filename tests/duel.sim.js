@@ -28,12 +28,12 @@ const pct = (a, q) => { const b = a.slice().sort((x, y) => x - y); return b[Math
 const S = {
   gapMid: [], gapEnd: [], bank: [], tolls: [], cash8: [], turns: [], rolls: [], rounds: [], why: {}, seatWins: [0, 0], trailing10: 0, trailing10Won: 0, bounties: [], bountyIds: {},
   mult: {}, raids: [], raidBlocks: [], raidMiss: [], buyouts: [], buyoutOffers: [], tollBlocks: [], finalLeadChanges: [],
-  leadChanges: [], margins: [], comeback: [], bigSwings: [], tollMax: [], potWins: [], busts: 0, finalReached: 0,
+  leadChanges: [], margins: [], comeback: [], bigSwings: [], tollMax: [], potWins: [], busts: 0, allin: 0, finalReached: 0,
 };
 const t0 = Date.now();
 for (let g = 0; g < GAMES; g++) {
   const cfg = { mode: 'duel', players: [{ name: 'A', ai: true }, { name: 'B', ai: true }], rounds: ROUNDS };
-  const c = { bank: 0, tolls: 0, cash8: null, rolls: 0, turns: 0, bounties: 0, raids: 0, raidBlocks: 0, raidMiss: 0, buyouts: 0, offers: 0, tollBlocks: 0, finalLC: 0, lc: 0, cb: 0, big: 0, tollMax: 0, pot: 0 };
+  const c = { allin: false, bank: 0, tolls: 0, cash8: null, rolls: 0, turns: 0, bounties: 0, raids: 0, raidBlocks: 0, raidMiss: 0, buyouts: 0, offers: 0, tollBlocks: 0, finalLC: 0, lc: 0, cb: 0, big: 0, tollMax: 0, pot: 0 };
   let leader = 0, at10 = null, lastMult = null, mid = null;
   const st = play(ZB, cfg, 777000 + g, (evs, st) => {
     for (const e of evs) {
@@ -60,6 +60,7 @@ for (let g = 0; g < GAMES; g++) {
         case 'buyout': c.buyouts++; break;
         case 'shield-use': c.tollBlocks++; break;
         case 'energy': if (e.why === 'comeback') c.cb++; break;
+        case 'bust': if (s.round === ROUNDS && e.p === s.cur) c.allin = true; break;
         case 'pot': c.bank += e.amt; c.pot++; break;
         case 'pay': if (e.why === 'toll') c.tolls += e.amt; if (e.why === 'toll') c.tollMax = Math.max(c.tollMax, e.amt); if (e.amt >= 500) c.big++; break;
         case 'gain': case 'lap': if (e.why !== 'pot') c.bank += e.amt; if (e.amt >= 500) c.big++; break;
@@ -76,7 +77,7 @@ for (let g = 0; g < GAMES; g++) {
   S.turns.push(c.turns); S.rolls.push(c.rolls); S.rounds.push(st.round);
   S.why[st.over.why] = (S.why[st.over.why] || 0) + 1;
   S.seatWins[win]++;
-  if (st.over.why === 'last') S.busts++;
+  if (st.over.why === 'last') { S.busts++; if (c.allin) S.allin++; }
   if (at10 !== null && at10 !== 0) { S.trailing10++; if ((at10 < 0 ? 0 : 1) === win) S.trailing10Won++; }
   S.bounties.push(c.bounties); S.raids.push(c.raids); S.raidBlocks.push(c.raidBlocks); S.raidMiss.push(c.raidMiss);
   S.buyouts.push(c.buyouts); S.buyoutOffers.push(c.offers); S.tollBlocks.push(c.tollBlocks);
@@ -106,7 +107,7 @@ const out = {
   gamesWithFinalLeadChangePct: +(100 * S.finalLeadChanges.filter((x) => x > 0).length / GAMES).toFixed(1),
   comebackTurnsPerGame: +avg(S.comeback).toFixed(2), bigMoments500PerGame: +avg(S.bigSwings).toFixed(2),
   bankIncomePerGame: Math.round(avg(S.bank)), tollsPerGame: Math.round(avg(S.tolls)), cashBothRound8: Math.round(avg(S.cash8)),
-  bustPct: +(100 * S.busts / GAMES).toFixed(1),
+  bustPct: +(100 * S.busts / GAMES).toFixed(1), bustLastRoundMoverPct: +(100 * S.allin / GAMES).toFixed(1),
   biggestTollMedian: pct(S.tollMax, 0.5), potWinsPerGame: +avg(S.potWins).toFixed(2),
   closeGamesPct: +(100 * S.margins.filter((m) => m < 0.15).length / Math.max(1, S.margins.length)).toFixed(1),
   bountyIds: S.bountyIds,
