@@ -1088,6 +1088,7 @@
     clock.el = el;
     el.classList.add('clocked');
     const left = Math.max(0, clock.end - Date.now());
+    if (el.classList.contains('tclock')) el.dataset.left = Math.ceil(left / 1000);
     clock.ring = fx('ring', el, left) || null;
     if (clock.ring && clock.ring.set) { try { clock.ring.set(left / DECIDE_MS); } catch (err) { /* fine */ } }
   }
@@ -1144,7 +1145,10 @@
       const game = w.k === 'wheel' || w.k === 'quiz' || w.k === 'hilo';
       if (game && !fast) gameView(w, false);
       if (w.k === 'pick') showChoice(w);
-      setTimeout(() => { if (id === run) dispatch(ZB.ai(st)); }, fast ? 200 : w.k === 'roll' ? 350 : game ? 1300 : w.k === 'pick' ? 1100 : 650);
+      const a = ZB.ai(st);
+      // in a duel the computer's choices are shown before they land: its multiplier, its raid target, its buyout
+      const ms = isDuel() && !fast ? aiPreview(w, a) : 0;
+      setTimeout(() => { if (id === run) dispatch(a); }, ms || (fast ? 200 : w.k === 'roll' ? 350 : game ? 1300 : w.k === 'pick' ? 1100 : 650));
     } else ask(w);
   }
 
@@ -1226,9 +1230,29 @@
   }
 
   // ---- the launch pad (duel): a big round GO with the multiplier pill beside it
-  function launchPad(w) {
+  function setPad(pill, m, w) {
+    const en = (st.players[w.p].energy) || 0;
+    pill.dataset.m = m;
+    pill.querySelector('.mp-x').textContent = 'x' + m;
+    pill.querySelector('.mp-c').innerHTML = m > 1 ? `${SVG.bolt}${MULT_COST[m]}` : '免费';
+    pill.querySelectorAll('.mp-o i').forEach((i) => i.classList.toggle('on', +i.dataset.m === m));
+    const pe = btns.querySelector('.pad-en b');
+    if (pe) pe.textContent = m > 1 ? `${en}→${en - MULT_COST[m]}` : en;
+    const go = btns.querySelector('.go');
+    if (go) go.dataset.m = m;
+    if (!reduced && pill.animate) pill.animate([{ transform: 'scale(1.18) rotate(-4deg)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(.2,1.6,.4,1)' });
+  }
+  function launchPad(w, ghost) {
     const p = w.p, en = (st.players[p].energy) || 0, opts = (w.mults || [1, 2, 3]).filter((m) => MULT_COST[m] !== undefined);
     const ok = (m) => en >= MULT_COST[m];
+    if (ghost) {
+      // someone else's pad: the same controls, not ours to press
+      btns.innerHTML = `<div class="launch ghost" style="--pc:var(--p${p})"><span class="pad-en">${SVG.bolt}<b>${en}</b><small>${SEATS[p].name}</small></span>`
+        + `<span class="go" data-m="1"><span class="go-in"><b>GO</b><small>${SEATS[p].name}</small></span></span>`
+        + `<span class="mpill" data-m="1"><span class="mp-x">x1</span><span class="mp-c">免费</span><span class="mp-o">${opts.map((m) => `<i data-m="${m}" class="${ok(m) ? '' : 'no'}${m === 1 ? ' on' : ''}">x${m}</i>`).join('')}</span></span></div>`;
+      btns.classList.add('pad');
+      return;
+    }
     if (!ok(rollM) || opts.indexOf(rollM) < 0) rollM = 1;
     btns.innerHTML = `<div class="launch" style="--pc:var(--p${p})">`
       + `<span class="pad-en" title="能量">${SVG.bolt}<b>${en}</b><small>能量</small></span>`
@@ -1263,6 +1287,36 @@
     go.addEventListener('click', () => { const m = rollM; rollM = 1; fx('sfx', 'dice'); dispatch({ type: 'roll', m }); });
     draw();
     clockAttach();
+  }
+
+  // ---- the computer's turn, shown: returns how long to show it (0: nothing special to show)
+  function aiPreview(w, a) {
+    if (!a || reduced) return 0;
+    if (w.k === 'roll') {
+      launchPad(w, true);
+      const pill = btns.querySelector('.mpill'), m = a.m || 1;
+      if (m > 1 && pill) {
+        // the pill ticks up to its choice, the way a person would tap it
+        const steps = (w.mults || [1, 2, 3]).filter((x) => x > 1 && x <= m);
+        steps.forEach((x, k) => setTimeout(() => { if (pill.isConnected) { setPad(pill, x, w); fx('sfx', 'tick'); } }, 300 + k * 260));
+        return 700 + steps.length * 260;
+      }
+      return 650;
+    }
+    if (w.k === 'raid' || (w.k === 'fly' && (a.type === 'fly' || a.type === 'raid-call'))) {
+      startPick(w.k === 'raid' ? 'raid' : 'fly', w);
+      const to = a.type === 'raid' ? a.i : a.type === 'fly' ? a.to : null;
+      if (w.k === 'raid') signRaid(-1, view);
+      setTimeout(() => {
+        if (!pick) return;
+        if (to != null && cells[to]) { pick.sel = to; cells.forEach((x, k) => x.classList.toggle('sel', k === to)); if (w.k === 'raid') signRaid(to, view); else signSpace(to, view); fx('sfx', 'tick'); }
+        else if (a.type === 'raid-call') { board.classList.add('raiding'); setSign({ kind: 'event', g: 'var(--fate)', tab: '拆迁队', title: `${SEATS[w.p].name}不飞了`, text: '叫来拆迁队，要拆你的城市！', pic: view.pos[w.p] }); }
+      }, 700);
+      return 1700;
+    }
+    if (w.k === 'buyout') { signBuyout(w, view); return 1500; }
+    if (w.k === 'buy' || w.k === 'up') return 800;
+    return 0;
   }
 
   // ---- picking a stop on the board: where to fly, or which city to raid
@@ -1752,6 +1806,7 @@
     const seats = Array.from({ length: n }, (_, p) => (ppl[p] ? { cid: ppl[p].cid, name: ppl[p].name } : { ai: true }));
     nameSeats(seats);
     buildCrew(seats.map((x) => ({ ai: !!x.ai })), duel);
+    lobbyRounds();
     chips.forEach((c, p) => { if (seats[p].cid === net.cid) c.querySelector('.who').insertAdjacentHTML('beforeend', '<i class="me">你</i>'); });
     render(previewSnap(n, duel));
   }
@@ -1873,6 +1928,15 @@
     buildCrew(lineup(), duel);
     render(previewSnap(n, duel));
     frame.dataset.final = '';
+    lobbyRounds();
+  }
+  // before a game, the duel's round counter shows how long it will be
+  function lobbyRounds() {
+    const vs = $('vs');
+    if (!vs) return;
+    vs.querySelector('.vs-l').textContent = '共';
+    vs.querySelector('.vs-n span').textContent = cfg.drounds;
+    vs.querySelector('.vs-r').textContent = '回合';
   }
 
   function showLobby() {
