@@ -367,6 +367,94 @@ test('AI declines buyouts on its last turn (unless it wins by monopoly), takes i
   function SPACES27() { return ZB.SPACES[27].p; }
 });
 
+// ---- second review round
+test('hi-lo wait and running hilo event carry the engine payout; a lost Vegas stake is in the pot at the event', () => {
+  const { st } = game({ setup: (st) => { st.players[0].pos = 18; } });
+  st.mult = 3;
+  st.wait = { k: 'bet', p: 0 };
+  ZB.act(st, { type: 'bet', yes: true });
+  assert.strictEqual(st.wait.pay, ZB.HILO.stake, 'stop now = stake back');
+  // force a right guess: card 2, say hi, next card drawn high
+  st.wait.card = 2; st.wait.pay = 50;
+  queue.push(0.99);
+  let evs = ZB.act(st, { type: 'hilo', g: 'hi' });
+  const h = find(evs, 'hilo');
+  assert.ok(h.ok && !h.done);
+  assert.strictEqual(h.pay, 50 + 50 * 3);
+  assert.strictEqual(st.wait.pay, 50 + 50 * 3);
+  // a wrong guess: the stake is in the pot in the event's own snapshot
+  st.wait.card = 13;
+  const pot = st.pot;
+  queue.push(0.99, 0.0);
+  evs = ZB.act(st, { type: 'hilo', g: 'hi' });
+  const lost = find(evs, 'hilo');
+  assert.ok(!lost.ok);
+  assert.strictEqual(lost.lost, 50);
+  assert.strictEqual(lost.s.pot, pot + 50);
+  assert.strictEqual(st.pot, pot + 50, 'added once');
+  // carnival: no stake, pay = win × m
+  st.mult = 2;
+  st.wait = null; st.queue = [];
+  const w = { k: 'fun', p: 0 };
+  st.wait = w;
+  ZB.act(st, { type: 'fun', g: 'hilo' });
+  assert.strictEqual(st.wait.pay, 0);
+});
+
+test('a trio refilled and met mid-move is not multiplied; bounty-progress on partial progress', () => {
+  const { st } = game({ setup: (st) => {
+    setBounties(st, ['big', 'buy', 'pot']);
+    st.decks.bounty = { list: ['trio', 'lap', 'up'], pos: 0 };
+    for (const i of [10, 11]) st.owner[i] = 0;
+  } });
+  dice(5, 6); // 11: 'big' completes during the x2 move, its refill 'trio' is met at once
+  const evs = ZB.act(st, { type: 'roll', m: 2 });
+  const big = evs.find((e) => e.t === 'bounty' && e.id === 'big');
+  const trio = evs.find((e) => e.t === 'bounty' && e.id === 'trio');
+  assert.strictEqual(big.m, 2);
+  assert.ok(trio && !('m' in trio));
+  assert.strictEqual(trio.prize.cash, ZB.BOUNTIES.trio.prize.cash);
+  // partial progress: buy needs 2
+  st.wait = { k: 'buy', p: 0, i: 1 };
+  const ev2 = ZB.act(st, { type: 'buy', yes: true });
+  const bp = find(ev2, 'bounty-progress');
+  assert.deepStrictEqual([bp.p, bp.id, bp.have], [0, 'buy', 1]);
+  assert.strictEqual(bp.b, st.bounties.findIndex((b) => b.id === 'buy'));
+});
+
+test('the multiplier is reset when the move ends (doubles re-roll and game end)', () => {
+  const { st } = game();
+  dice(2, 2);
+  ZB.act(st, { type: 'roll', m: 2 });
+  while (st.wait && st.wait.k !== 'roll') ZB.act(st, ZB.ai(st));
+  assert.strictEqual(st.wait.again, true);
+  assert.strictEqual(st.mult, 1);
+  // last move of the game
+  const g = game({ rounds: 3 });
+  g.st.round = 3; g.st.cur = 1; g.st.wait = { k: 'roll', p: 1, mults: [1, 2, 3, 5] };
+  dice(1, 2);
+  let evs = ZB.act(g.st, { type: 'roll', m: 2 });
+  while (!g.st.over) evs = ZB.act(g.st, ZB.ai(g.st));
+  assert.strictEqual(g.st.mult, 1);
+});
+
+test('AI last roll: falls back to the biggest multiplier when nothing wins; seat 0 models the reply; skip counts', () => {
+  let st = lastRoll(0);
+  st.players[0].cash = 30000; // far behind: no roll can win, but nothing can bust us either
+  assert.strictEqual(ZB.ai(st).m, 5, 'a loss is a loss');
+  // seat 0 on its last roll, the opponent still to move
+  const { st: s0 } = game({ rounds: 3 });
+  s0.round = 3; s0.cur = 0;
+  const p = s0.players[0], o = s0.players[1];
+  p.pos = 28; p.energy = 12; o.energy = 12; o.pos = 28;
+  p.cash = 3000; o.cash = 3500; // behind by 500: x3 (900) or x5 (1500) lead, but the opponent can reply with x5 too
+  s0.wait = { k: 'roll', p: 0, mults: [1, 2, 3, 5] };
+  assert.strictEqual(ZB.ai(s0).m, 5, 'needs the biggest lead to survive the reply');
+  // with the opponent stuck in the snow there is no reply: the smallest winning multiplier is enough
+  o.skip = 1;
+  assert.strictEqual(ZB.ai(s0).m, 3);
+});
+
 test('every duel wait has an AI answer the engine accepts', () => {
   const kinds = {};
   for (let g = 0; g < 200; g++) {
