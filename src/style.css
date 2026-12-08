@@ -628,3 +628,6 @@ button{margin:0;font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-
 .launch.ghost{pointer-events:none}
 .launch.ghost .go{filter:saturate(.75);animation:none;box-shadow:0 0 0 .3em #fff,0 0 0 .48em var(--pc),0 .3em .6em rgba(0,0,0,.25),inset 0 -.35em .3em rgba(160,80,0,.3)}
 .launch.ghost .go small{font-size:.75em}
+.rows.guide.duel-guide li{grid-template-columns:34px minmax(0,1fr)}
+.rows.guide.duel-guide .gi{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--g);color:#fff;font:700 18px/1 var(--f-num);box-shadow:inset 0 -2px 0 rgba(0,0,0,.2)}
+.sheet h3.duel-h{margin-top:22px;padding:6px 12px;border-radius:10px;background:linear-gradient(135deg,#2a2f6b,#7a1f3d);color:var(--yellow)}
