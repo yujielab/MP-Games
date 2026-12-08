@@ -979,16 +979,19 @@ window.FX = (() => {
     const L0 = o.left || {}, R0 = o.right || {};
     const a = +L0.amount || 0, b = +R0.amount || 0;
     const margin = o.margin != null ? Math.abs(+o.margin || 0) : Math.abs(a - b);
-    const winSide = a === b ? '' : a > b ? 'l' : 'r';
+    // `winner` ('left' | 'right' | null = tie) beats the amounts: a monopoly can be won with less worth
+    const hasW = Object.prototype.hasOwnProperty.call(o, 'winner') && o.winner !== undefined;
+    const winSide = hasW ? (o.winner === 'left' ? 'l' : o.winner === 'right' ? 'r' : '') : a === b ? '' : a > b ? 'l' : 'r';
     const big = Math.max(Math.abs(a), Math.abs(b));
-    const word = o.stamp || (a === b ? '平局' : margin < Math.max(300, big * 0.08) ? '险胜' : '大胜');
-    const stampText = a === b && !o.stamp ? word : `${word} ${money(margin)}`;
+    const word = !winSide ? '平局' : margin < Math.max(300, big * 0.08) ? '险胜' : '大胜';
+    // `stamp` is the whole stamp text when given (e.g. '垄断', '险胜 $600')
+    const stampText = o.stamp != null && o.stamp !== '' ? String(o.stamp) : !winSide ? word : `${word} ${money(margin)}`;
     const col = (side, cls) => `<div class="fx-tc ${cls}${winSide === cls ? ' win' : ''}" style="--vc:${esc(side.color || 'var(--yellow)')}"><span class="fx-tc-n"><i></i><b class="${disp(side.name || '')}">${esc(side.name || '')}</b></span><b class="fx-tc-v">$0</b></div>`;
     const el = h('fx-tally', null, LT());
     el.innerHTML = '<i class="fx-dim"></i><div class="fx-tl-card">'
       + `<div class="fx-tl-t${disp(o.title || '终局结算')}">${esc(o.title || '终局结算')}</div>`
       + `<div class="fx-tl-row">${col(L0, 'l')}<i class="fx-tl-sep"></i>${col(R0, 'r')}</div>`
-      + `<div class="fx-stamp${disp(word)}">${esc(stampText)}</div></div>`;
+      + `<div class="fx-stamp${disp(stampText)}">${esc(stampText)}</div></div>`;
     const q = (c) => el.querySelector(c);
     const vl = q('.fx-tc.l .fx-tc-v'), vr = q('.fx-tc.r .fx-tc-v');
     if (R()) {
@@ -996,22 +999,37 @@ window.FX = (() => {
       anim(el, [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.9 }, { opacity: 0 }], { duration: 1600 }).then(() => el.remove());
       return done();
     }
-    const total = D(1600);
+    el.style.pointerEvents = 'auto'; // nothing underneath can be clicked while it plays
+    const total = D(1600), timers = [];
+    const later = (f, ms) => timers.push(setTimeout(f, ms));
     anim(q('.fx-dim'), [{ opacity: 0 }, { opacity: 0.8, offset: 0.12 }, { opacity: 0.8, offset: 0.86 }, { opacity: 0 }], { duration: total, easing: 'linear' });
     anim(q('.fx-tl-card'), [{ transform: 'translateY(30px) scale(.85)', opacity: 0, easing: ease.out }, { transform: 'translateY(0) scale(1)', opacity: 1, offset: 0.15 }, { transform: 'translateY(0) scale(1)', opacity: 1, offset: 0.86, easing: ease.in }, { transform: 'translateY(-20px) scale(.96)', opacity: 0 }], { duration: total, easing: 'linear' });
-    setTimeout(() => {
+    later(() => {
       // both worths roll up together, coins ticking higher as they climb
       countTo(vl, 0, a, { ms: 620 }); countTo(vr, 0, b, { ms: 620 });
-      let k = 0; const tk = setInterval(() => { sfx('coin', k++); if (k > 8) clearInterval(tk); }, D(70));
+      let k = 0; const tk = setInterval(() => { sfx('coin', k++); if (k > 8 || !el.isConnected) clearInterval(tk); }, D(70));
     }, total * 0.12);
-    setTimeout(() => {
+    later(() => {
       const w = winSide && q('.fx-tc.' + winSide);
       if (w) { anim(w, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)', offset: 0.4 }, { transform: 'scale(1.06)' }], { duration: D(300), easing: ease.out }); }
       anim(q('.fx-stamp'), [{ transform: 'rotate(-12deg) scale(3)', opacity: 0 }, { transform: 'rotate(-12deg) scale(.88)', opacity: 1, offset: 0.55, easing: 'ease-out' }, { transform: 'rotate(-12deg) scale(1.06)', offset: 0.78 }, { transform: 'rotate(-12deg) scale(1)', opacity: 1 }], { duration: D(320), easing: 'cubic-bezier(.5,0,.9,.5)' });
       setTimeout(() => { sfx('boom'); shake(1); }, D(170));
       if (w) { const r = w.getBoundingClientRect(); setTimeout(() => sparkles(r.left + r.width / 2, r.top + r.height / 2, 12, r.width * 0.7, ['#fff6c2', '#ffffff', '#ffc928']), D(180)); }
     }, total * 0.55);
-    return wait(total).then(() => el.remove());
+    // a tap skips to the end: final numbers, then a quick fade
+    return new Promise((res) => {
+      let over = false;
+      const end = () => { if (over) return; over = true; timers.forEach(clearTimeout); el.remove(); res(); };
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (over) return;
+        timers.forEach(clearTimeout);
+        try { el.getAnimations({ subtree: true }).forEach((x) => x.cancel()); } catch (err) { /* ok */ }
+        countTo(vl, a, a); countTo(vr, b, b);
+        anim(el, [{ opacity: 1 }, { opacity: 0 }], { duration: D(160) }).then(end);
+      });
+      setTimeout(end, total);
+    });
   }
 
   /* ------------------------------------------------------------------ countdown ring around a button */
