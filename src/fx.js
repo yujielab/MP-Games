@@ -312,45 +312,52 @@ window.FX = (() => {
       anim(el, [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }], { duration: 900 }).then(() => el.remove());
       return done();
     }
-    const fs = Math.min(SIZE[size], innerWidth * 0.26);
+    let fs = Math.min(SIZE[size], innerWidth * 0.26);
     const big = size === 'l' || size === 'xl' || tone === 'gold';
-    const x = clamp(p.x, fs * 2, innerWidth - fs * 2), y = clamp(p.y, fs * 0.9, innerHeight - fs * 1.4);
     const wrap = h('fx-num t-' + tone + ' z-' + size);
     wrap.style.setProperty('--fs', fs + 'px');
-    wrap.style.transform = tr(x, y);
-    wrap.innerHTML = (big ? '<i class="fx-rays"></i>' : '') + '<i class="fx-glow"></i>'
+    wrap.innerHTML = (big && tone !== 'loss' ? '<i class="fx-rays"></i>' : '') + '<i class="fx-glow"></i>'
       + '<span class="fx-num-v"><span class="fx-num-g"><span class="fx-num-s"></span><span class="fx-num-f"></span>'
       + (o.mult > 1 ? `<span class="fx-mult">x${o.mult | 0}</span>` : '') + '</span></span>'
       + (o.label ? `<span class="fx-num-l${disp(o.label)}">${esc(o.label)}</span>` : '');
     const v = wrap.querySelector('.fx-num-v'), s1 = v.querySelector('.fx-num-s'), s2 = v.querySelector('.fx-num-f');
     const write = (n) => { const t = sign + money(n); s1.textContent = t; s2.textContent = t; };
+    // measure the final width once (layout width ignores transforms), shrink to fit a narrow screen, keep it on screen
+    write(abs);
+    const extra = o.mult > 1 ? 0.6 : 0.1;
+    let w = v.firstChild.offsetWidth + fs * extra;
+    if (w > innerWidth - 24) { fs *= (innerWidth - 24) / w; wrap.style.setProperty('--fs', fs + 'px'); w = innerWidth - 24; }
+    const x = clamp(p.x, w / 2 + 12, innerWidth - w / 2 - 12), y = clamp(p.y, fs * (o.mult > 1 ? 1.3 : 0.9), innerHeight - fs * 1.4);
+    wrap.style.transform = tr(x, y);
     write(0);
     const total = D({ s: 950, m: 1150, l: 1600, xl: 2100 }[size]), popAt = 0.16;
     const rise = { s: 46, m: 60, l: 70, xl: 80 }[size];
     // body: wind up small, burst past full size, settle, hold, then drift up and fade
     const body = anim(v, [
-      { transform: 'scale(.15) translateY(30%)', opacity: 0 },
-      { transform: 'scale(1.32) translateY(-4%)', opacity: 1, offset: popAt, easing: 'cubic-bezier(.3,0,.4,1)' },
-      { transform: 'scale(.92)', opacity: 1, offset: popAt + 0.08 },
-      { transform: 'scale(1.04)', opacity: 1, offset: popAt + 0.15 },
-      { transform: 'scale(1)', opacity: 1, offset: popAt + 0.22 },
-      { transform: 'scale(1)', opacity: 1, offset: 0.78, easing: ease.in },
+      { transform: 'scale(.15) translateY(30%)', opacity: 0, easing: 'cubic-bezier(.2,.8,.3,1)' },
+      { transform: 'scale(1.32) translateY(-4%)', opacity: 1, offset: popAt, easing: 'ease-in-out' },
+      { transform: 'scale(.92)', opacity: 1, offset: popAt + 0.07, easing: 'ease-in-out' },
+      { transform: 'scale(1.04)', opacity: 1, offset: popAt + 0.13, easing: 'ease-in-out' },
+      { transform: 'scale(1)', opacity: 1, offset: popAt + 0.19 },
+      { transform: 'scale(1)', opacity: 1, offset: 0.8, easing: ease.in },
       { transform: `translateY(-${rise}px) scale(.86)`, opacity: 0 },
-    ], { duration: total, easing: ease.out });
+    ], { duration: total, easing: 'linear' });
     const glow = wrap.querySelector('.fx-glow');
-    anim(glow, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.1)', offset: popAt }, { opacity: 0.55, transform: 'scale(1)', offset: 0.6 }, { opacity: 0, transform: 'scale(1.3)' }], { duration: total, easing: ease.out });
+    anim(glow, [{ opacity: 0, transform: 'scale(.3)', easing: ease.out }, { opacity: 1, transform: 'scale(1.1)', offset: popAt }, { opacity: 0.6, transform: 'scale(1)', offset: 0.7 }, { opacity: 0, transform: 'scale(1.3)' }], { duration: total, easing: 'linear' });
     const rays = wrap.querySelector('.fx-rays');
-    if (rays) anim(rays, [{ opacity: 0, transform: 'scale(.4) rotate(0deg)' }, { opacity: 0.9, transform: 'scale(1) rotate(25deg)', offset: popAt + 0.05 }, { opacity: 0.6, transform: 'scale(1.05) rotate(70deg)', offset: 0.75 }, { opacity: 0, transform: 'scale(1.2) rotate(100deg)' }], { duration: total, easing: 'ease-out' });
+    if (rays) anim(rays, [{ opacity: 0, transform: 'scale(.4) rotate(0deg)', easing: ease.out }, { opacity: 0.95, transform: 'scale(1) rotate(20deg)', offset: popAt + 0.05 }, { opacity: 0.7, transform: 'scale(1.05) rotate(60deg)', offset: 0.78 }, { opacity: 0, transform: 'scale(1.2) rotate(75deg)' }], { duration: total, easing: 'linear' });
     // the count runs while it pops, so it lands on the final value just as it settles
     const countMs = total * (popAt + 0.26);
     setTimeout(() => {
       sfx(tone === 'loss' ? 'pop' : big ? 'bonus' : 'pop');
       if (big && tone !== 'loss') sparkles(x, y, size === 'xl' ? 14 : 10, fs * 1.6, ['#fff6c2', '#ffc928', '#ffffff']);
     }, total * popAt * 0.7);
-    const t0 = performance.now();
+    const t0 = performance.now(), clock = v.getAnimations ? v.getAnimations()[0] : null;
     let lastTick = 0;
     const step = (now) => {
-      const q = clamp((now - t0) / countMs, 0, 1), e = 1 - Math.pow(1 - q, 2.4);
+      // follow the pop animation's own clock, so the digits land exactly as it settles
+      const ct = clock && clock.currentTime != null ? clock.currentTime : now - t0;
+      const q = clamp(ct / countMs, 0, 1), e = 1 - Math.pow(1 - q, 2.4);
       write(abs * e);
       if (big && tone !== 'loss' && now - lastTick > 70 && q < 1) { lastTick = now; sfx('coin', q * 12); }
       if (q < 1) requestAnimationFrame(step);
@@ -358,12 +365,12 @@ window.FX = (() => {
     requestAnimationFrame(step);
     setTimeout(() => write(abs), countMs + 50);
     const label = wrap.querySelector('.fx-num-l');
-    if (label) anim(label, [{ opacity: 0, transform: 'translate(-50%,8px)' }, { opacity: 0, transform: 'translate(-50%,8px)', offset: popAt + 0.1 }, { opacity: 1, transform: 'translate(-50%,0)', offset: popAt + 0.22 }, { opacity: 1, transform: 'translate(-50%,0)', offset: 0.78 }, { opacity: 0, transform: `translate(-50%,-${rise}px)` }], { duration: total, easing: ease.out });
+    if (label) anim(label, [{ opacity: 0, transform: 'translate(-50%,10px) scale(.8)' }, { opacity: 0, transform: 'translate(-50%,10px) scale(.8)', offset: popAt + 0.08, easing: ease.back }, { opacity: 1, transform: 'translate(-50%,0) scale(1)', offset: popAt + 0.2 }, { opacity: 1, transform: 'translate(-50%,0) scale(1)', offset: 0.8, easing: ease.in }, { opacity: 0, transform: `translate(-50%,-${rise}px) scale(.9)` }], { duration: total, easing: 'linear' });
     const badge = wrap.querySelector('.fx-mult');
     if (badge) {
       const at = popAt + 0.3;
-      anim(badge, [{ opacity: 0, transform: 'scale(3.2) rotate(-30deg)' }, { opacity: 0, transform: 'scale(3.2) rotate(-30deg)', offset: at }, { opacity: 1, transform: 'scale(.86) rotate(-8deg)', offset: at + 0.07, easing: ease.out }, { opacity: 1, transform: 'scale(1.08) rotate(-12deg)', offset: at + 0.12 }, { opacity: 1, transform: 'scale(1) rotate(-10deg)', offset: at + 0.17 }, { opacity: 1, transform: 'scale(1) rotate(-10deg)', offset: 0.78 }, { opacity: 0, transform: `translateY(-${rise}px) scale(.8) rotate(-10deg)` }], { duration: total, easing: ease.in });
-      setTimeout(() => { sfx('pop'); sfx('coin', 10); anim(v, [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }], { duration: 160, composite: 'add', fill: 'none' }); }, total * (at + 0.07));
+      anim(badge, [{ opacity: 0, transform: 'scale(3.2) rotate(-30deg)' }, { opacity: 0, transform: 'scale(3.2) rotate(-30deg)', offset: at, easing: 'cubic-bezier(.5,0,.9,.5)' }, { opacity: 1, transform: 'scale(.86) rotate(-8deg)', offset: at + 0.06, easing: 'ease-out' }, { opacity: 1, transform: 'scale(1.1) rotate(-12deg)', offset: at + 0.1, easing: 'ease-in-out' }, { opacity: 1, transform: 'scale(1) rotate(-10deg)', offset: at + 0.14 }, { opacity: 1, transform: 'scale(1) rotate(-10deg)', offset: 0.8 }], { duration: total, easing: 'linear' });
+      setTimeout(() => { sfx('pop'); sfx('coin', 10); anim(v, [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }], { duration: 160, composite: 'add', fill: 'none' }); }, total * (at + 0.06));
     }
     return body.then(() => wrap.remove());
   }
@@ -452,16 +459,24 @@ window.FX = (() => {
       sfx('pop');
       const fl = take('flare');
       if (fl) { fl.style.setProperty('--c', c1); all.push(anim(fl, [{ transform: tr(x, y, ' scale(.2)'), opacity: 1 }, { transform: tr(x, y, ' scale(1.6)'), opacity: 0 }], { duration: D(420), easing: ease.out }).then(() => give('flare', fl))); }
-      const m = 20, R0 = rnd(70, 105);
-      for (let k = 0; k < m; k++) {
-        const a = (k / m) * Math.PI * 2 + rnd(-0.08, 0.08), r = R0 * rnd(0.8, 1.1), deg = (a * 180) / Math.PI;
-        const ex = x + Math.cos(a) * r, ey = y + Math.sin(a) * r, d = D(rnd(800, 1100));
-        all.push(spark('ember', [
-          { transform: tr(x, y, ` rotate(${deg}deg) scaleX(.2)`), opacity: 1 },
-          { transform: tr(x + (ex - x) * 0.75, y + (ey - y) * 0.75, ` rotate(${deg}deg) scaleX(1.3)`), opacity: 1, offset: 0.3 },
-          { transform: tr(ex, ey + 18, ` rotate(${deg + 20}deg) scaleX(.4)`), opacity: 0.9, offset: 0.7 },
-          { transform: tr(ex, ey + 46, ` rotate(${deg + 40}deg) scaleX(.1)`), opacity: 0 },
-        ], { duration: d, easing: ease.out }, { '--c': k % 2 ? c1 : c2 }));
+      // two rings of embers (outer fast, inner slower) so the burst has depth, then glitter that drifts down
+      const m = 22, R0 = rnd(95, 135);
+      for (let ringK = 0; ringK < 2; ringK++) {
+        const cnt = ringK ? 12 : m, rad = ringK ? R0 * 0.55 : R0;
+        for (let k = 0; k < cnt; k++) {
+          const a = (k / cnt) * Math.PI * 2 + rnd(-0.08, 0.08) + ringK * 0.2, r = rad * rnd(0.85, 1.1), deg = (a * 180) / Math.PI;
+          const ex = x + Math.cos(a) * r, ey = y + Math.sin(a) * r, d = D(rnd(850, 1150));
+          all.push(spark('ember', [
+            { transform: tr(x, y, ` rotate(${deg}deg) scaleX(.3)`), opacity: 1, easing: 'cubic-bezier(.1,.8,.3,1)' },
+            { transform: tr(x + (ex - x) * 0.82, y + (ey - y) * 0.82, ` rotate(${deg}deg) scaleX(1.4)`), opacity: 1, offset: 0.32 },
+            { transform: tr(ex, ey + 16, ` rotate(${deg + (Math.cos(a) > 0 ? 25 : -25)}deg) scaleX(.6)`), opacity: 0.9, offset: 0.68 },
+            { transform: tr(ex, ey + 44, ` rotate(${deg + (Math.cos(a) > 0 ? 50 : -50)}deg) scaleX(.15)`), opacity: 0 },
+          ], { duration: d, easing: 'linear' }, { '--c': ringK ? c2 : c1 }));
+        }
+      }
+      for (let k = 0; k < 8; k++) {
+        const gx = x + rnd(-R0, R0) * 0.8, gy = y + rnd(-R0, R0) * 0.5;
+        all.push(spark('star', [{ transform: tr(gx, gy, ' scale(0)'), opacity: 1 }, { transform: tr(gx, gy + 10, ' scale(.9) rotate(45deg)'), opacity: 1, offset: 0.3 }, { transform: tr(gx + rnd(-10, 10), gy + rnd(60, 100), ' scale(.3) rotate(180deg)'), opacity: 0 }], { duration: D(rnd(900, 1300)), delay: D(rnd(150, 350)), easing: 'ease-in' }, { '--c': k % 2 ? c1 : '#fff6c2' }));
       }
       return Promise.all(all);
     });
@@ -547,7 +562,7 @@ window.FX = (() => {
     const card = wrap.querySelector('.fx-card-in');
     const cw = Math.min(250, innerWidth * 0.68);
     wrap.style.setProperty('--cw', cw + 'px');
-    const flyIn = D(420), flip = D(520), hold = D(o.hold != null ? o.hold : 1100), out = D(320);
+    const flyIn = D(380), flip = D(480), hold = D(o.hold != null ? o.hold : 750), out = D(300);
     sfx('whoosh');
     let skip = null;
     const skipP = new Promise((r) => { skip = r; });
@@ -646,17 +661,25 @@ window.FX = (() => {
     const p = pt(target), kind = o.kind || 'land';
     const tone = o.tone || (kind === 'raid' ? '#c8322b' : kind === 'build' ? '#ffc928' : '#c9b48c');
     const all = [];
-    const dust = kind === 'raid' ? 10 : kind === 'build' ? 7 : 5;
+    const dust = kind === 'raid' ? 12 : kind === 'build' ? 7 : 5;
+    const smoke = kind === 'raid' ? '#9c8a70' : kind === 'build' ? '#fff1c0' : '#d9c9a8';
+    // the tile itself recoils: pressed down, then springs back
+    if (target && target.animate) anim(target, kind === 'raid'
+      ? [{ transform: 'translate(0,0)' }, { transform: 'translate(0,5px) scale(.94)', offset: 0.18 }, { transform: 'translate(0,-2px) scale(1.02)', offset: 0.5 }, { transform: 'translate(0,0)' }]
+      : [{ transform: 'scale(1)' }, { transform: 'scale(.95)', offset: 0.25 }, { transform: 'scale(1.04)', offset: 0.6 }, { transform: 'scale(1)' }],
+    { duration: D(kind === 'raid' ? 520 : 380), easing: 'ease-out', composite: 'add', fill: 'none' });
     // dust puffs settle in a flattened ring (the board leans back, so the ring is an ellipse)
     for (let k = 0; k < dust; k++) {
       const a = (k / dust) * Math.PI * 2 + rnd(-0.2, 0.2), r = rnd(26, kind === 'raid' ? 62 : 44), s = rnd(0.8, 1.5);
       const ex = p.x + Math.cos(a) * r, ey = p.y + Math.sin(a) * r * 0.5;
-      all.push(spark('dust', [{ transform: tr(p.x, p.y, ' scale(.3)'), opacity: 0.85 }, { transform: tr(ex, ey - 6, ` scale(${s})`), opacity: 0.6, offset: 0.4 }, { transform: tr(ex + (ex - p.x) * 0.2, ey - 16, ` scale(${s * 1.35})`), opacity: 0 }], { duration: D(rnd(560, 820)), easing: ease.out }));
+      all.push(spark('dust', [{ transform: tr(p.x, p.y, ' scale(.3)'), opacity: 0.95 }, { transform: tr(ex, ey - 6, ` scale(${s})`), opacity: 0.75, offset: 0.4 }, { transform: tr(ex + (ex - p.x) * 0.25, ey - 18, ` scale(${s * 1.4})`), opacity: 0 }], { duration: D(rnd(600, 900)), easing: ease.out }, { '--c': smoke }));
     }
     const ring = take('ring');
     if (ring) { ring.style.setProperty('--c', kind === 'raid' ? '#fff' : tone); all.push(anim(ring, [{ transform: tr(p.x, p.y, ' scale(.3,.15)'), opacity: 1 }, { transform: tr(p.x, p.y, ' scale(2.4,1.2)'), opacity: 0 }], { duration: D(480), easing: ease.out }).then(() => give('ring', ring))); }
     if (kind === 'raid') {
-      sfx('boom'); shake(2); flash('rgba(255,90,70,.5)');
+      sfx('boom'); shake(2); flash('rgba(200,50,43,.28)');
+      const wave = take('ring');
+      if (wave) { wave.style.setProperty('--c', 'rgba(255,255,255,.9)'); all.push(anim(wave, [{ transform: tr(p.x, p.y, ' scale(.5,.25)'), opacity: 1 }, { transform: tr(p.x, p.y, ' scale(4,2)'), opacity: 0 }], { duration: D(650), delay: D(60), easing: ease.out }).then(() => give('ring', wave))); }
       // crack flash: white star of jagged lines
       const cr = take('crack');
       if (cr) all.push(anim(cr, [{ transform: tr(p.x, p.y, ' scale(.4) rotate(0deg)'), opacity: 1 }, { transform: tr(p.x, p.y, ' scale(1.2) rotate(8deg)'), opacity: 1, offset: 0.25 }, { transform: tr(p.x, p.y, ' scale(1.3) rotate(10deg)'), opacity: 0 }], { duration: D(520), easing: ease.out }).then(() => give('crack', cr)));

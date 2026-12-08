@@ -11,8 +11,8 @@
 .fx-ring{width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;box-shadow:0 0 0 3px var(--c,#fff),inset 0 0 12px var(--c,#fff)}
 .fx-trail{width:4px;height:44px;margin:-44px 0 0 -2px;border-radius:2px;background:linear-gradient(rgba(255,255,255,0),var(--c,#ffc928) 70%,#fff);transform-origin:50% 100%}
 .fx-flare{width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;background:radial-gradient(circle,#fff 0,var(--c,#ffc928) 26%,rgba(255,255,255,0) 68%)}
-.fx-ember{width:18px;height:4px;margin:-2px 0 0 -9px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,0),var(--c,#ffc928) 45%,#fff)}
-.fx-dust{width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:radial-gradient(circle at 42% 40%,#fffaf0 0,#e6d9bd 45%,rgba(214,198,166,0) 70%)}
+.fx-ember{width:30px;height:5px;margin:-2.5px 0 0 -15px;border-radius:3px;background:linear-gradient(90deg,rgba(255,255,255,0),var(--c,#ffc928) 55%,#fff 84%,var(--c,#ffc928));box-shadow:0 0 6px var(--c,#ffc928)}
+.fx-dust{width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:radial-gradient(circle at 42% 40%,rgba(255,255,255,.85) 0,var(--c,#e6d9bd) 42%,rgba(214,198,166,0) 70%)}
 .fx-chip{width:9px;height:7px;margin:-3px 0 0 -4px;border-radius:2px;background:var(--c,#c8322b);box-shadow:inset 0 -2px rgba(0,0,0,.25)}
 .fx-crack{width:130px;height:130px;margin:-65px 0 0 -65px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M50 50L38 34 41 24 30 8M50 50L66 38 74 40 92 26M50 50L58 66 54 78 62 96M50 50L32 58 22 54 6 64M50 50L52 30M50 50L72 58 86 70' stroke='%23fff' stroke-width='5'/%3E%3Cpath d='M50 50L38 34 41 24 30 8M50 50L66 38 74 40 92 26M50 50L58 66 54 78 62 96M50 50L32 58 22 54 6 64M50 50L52 30M50 50L72 58 86 70' stroke='%23ffc928' stroke-width='2'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='9' fill='%23fff'/%3E%3C/svg%3E") center/contain no-repeat}
 .fx-flash{position:absolute;inset:0;opacity:0}
