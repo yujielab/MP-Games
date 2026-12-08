@@ -222,11 +222,13 @@ window.FX = (() => {
     alarm(t) { osc('square', 880, 0, t, 0.09, 0.07, { lp: 3000 }); osc('square', 1175, 0, t + 0.11, 0.09, 0.06, { lp: 3000 }); },
     bonus(t) { [1318, 1568, 1976, 2637].forEach((f, k) => osc('sine', f, 0, t + k * 0.05, 0.22, 0.12)); },
   };
+  const recent = (n) => !!(ac && last[n] && ac.currentTime - last[n] < 0.35);
   function sfx(name, arg) {
     if (mutedFlag || !ac || !master || ac.state !== 'running') return;
     const f = SFX[name];
     if (!f) return;
     const now = ac.currentTime;
+    if (name === 'tick' && recent('alarm')) return; // the countdown ring already marked this second
     if (name !== 'coin' && last[name] && now - last[name] < 0.04) return; // no machine-gun doubles
     last[name] = now;
     try { f(now + 0.005, arg); } catch (e) { /* ignore */ }
@@ -533,12 +535,14 @@ window.FX = (() => {
   function art(a) {
     if (!a) return '';
     if (/^\s*</.test(a)) return a;
-    if (/^[\w-]+$/.test(a) && document.getElementById(a)) return `<svg class="art" viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice"><use href="#${a}"/></svg>`;
+    if (/^[\w-]+$/.test(a) && document.getElementById(a)) return `<svg class="art" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice"><use href="#${a}"/></svg>`;
     return '';
   }
   function cardReveal(o) {
     o = o || {};
-    const col = CARD_TONE[o.tone] || CARD_TONE.chance;
+    // the deck decides the card's colour when the tab names it; otherwise the tone does
+    const tab = String(o.tab || '');
+    const col = /命运/.test(tab) ? CARD_TONE.fate : /机会/.test(tab) ? CARD_TONE.chance : CARD_TONE[o.tone] || CARD_TONE.chance;
     const amt = o.amount == null || o.amount === '' ? null : +o.amount;
     if (R()) {
       const el = h('fx-card-r', `<b>${esc(o.title || o.tab || '')}</b>${amt != null ? ` <span>${amt < 0 ? '-' : '+'}${money(Math.abs(amt))}</span>` : ''}`);
@@ -555,6 +559,7 @@ window.FX = (() => {
       + (o.art ? `<div class="fx-card-art pv">${art(o.art)}</div>` : `<div class="fx-card-emb">${STAMP}</div>`)
       + `<div class="fx-card-t${disp(o.title || '')}">${esc(o.title || '')}</div>`
       + (o.text ? `<div class="fx-card-x">${esc(o.text)}</div>` : '')
+      + (o.sub ? `<div class="fx-card-sub">${esc(o.sub)}</div>` : '')
       + (amt != null || o.mult > 1 ? '<div class="fx-card-foot">' + (amt != null ? `<div class="fx-card-a ${neg ? 'neg' : ''}"><span></span></div>` : '')
         + (o.mult > 1 ? `<div class="fx-card-m">x${o.mult | 0}</div>` : '') + '</div>' : '')
       + '<i class="fx-card-shine"></i></div></div>';
@@ -847,7 +852,7 @@ window.FX = (() => {
       if (!manual && ms > 0) {
         frac = clamp(1 - (now - t0) / ms, 0, 1);
         const sec = Math.ceil((frac * ms) / 1000);
-        if (sec !== lastSec) { if (lastSec !== null && sec <= 5 && sec > 0) { sfx('alarm'); if (!R()) anim(wrap, [{ transform: wrap.style.transform + ' scale(1)' }, { transform: wrap.style.transform + ' scale(1.08)' }, { transform: wrap.style.transform + ' scale(1)' }], { duration: 260, fill: 'none' }); } lastSec = sec; }
+        if (sec !== lastSec) { if (lastSec !== null && sec <= 5 && sec > 0) { if (!recent('tick')) sfx('alarm'); if (!R()) anim(wrap, [{ transform: wrap.style.transform + ' scale(1)' }, { transform: wrap.style.transform + ' scale(1.08)' }, { transform: wrap.style.transform + ' scale(1)' }], { duration: 260, fill: 'none' }); } lastSec = sec; }
       }
       paint();
       raf = requestAnimationFrame(loop);
