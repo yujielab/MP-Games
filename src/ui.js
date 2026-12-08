@@ -45,7 +45,8 @@
   const D_OPTS = (ZB.DUEL && ZB.DUEL.roundOptions) || [20, 25, 30], D_DEF = (ZB.DUEL && ZB.DUEL.rounds) || 25;
   let cfg = { mode: 'classic', n: 3, humans: 1, rounds: 30, opp: 'ai', drounds: D_DEF };
   let fast = false, busy = false, run = 0, pick = null, chips = [], history = [], lastFocus = null, signKey = '', sweepTimer = 0;
-  let duelView = false, shownRound = 0; // the board is dressed for a duel (in a duel game, or the lobby has duel picked)
+  let duelView = false, shownRound = 0, comeback = [false, false];
+  const cameBack = (s, p) => { const a = worthOf(s, p), b = worthOf(s, 1 - p); return a < b; }; // the board is dressed for a duel (in a duel game, or the lobby has duel picked)
   let stats = null;     // what happened this game, for the victory screen
   const pause = (ms) => raw(fast ? ms * 0.35 : ms);
   const isDuel = () => !!(st && st.mode === 'duel');
@@ -669,6 +670,7 @@
     track(e);
     switch (e.t) {
       case 'turn': {
+        if (isDuel() && p === st.cur) comeback[p] = comeback[p] && cameBack(s, p);
         const newRound = isDuel() && s.round !== shownRound && !s.final;
         shownRound = s.round;
         render(s); setRound(s); here(-1); signTurn(p, false, s);
@@ -701,8 +703,11 @@
       case 'energy':
         render(s);
         if (e.why === 'comeback') {
-          say(`${who(p)} 落后中，逆袭加成：多得 ${e.amt} 点能量。`);
-          await upTo(fx('banner', '逆袭!', { tone: 'blue', sub: `${SEATS[p].name} 多得 ${e.amt} 点能量，经过起点多领 $50`, ms: 1100 }), 1200);
+          const lapX = st.comebackLap ? `经过起点多领 ${money(st.comebackLap)}` : '经过起点多领旅费';
+          say(`${who(p)} 落后中，逆袭加成：${e.amt > 0 ? `多得 ${e.amt} 点能量，` : ''}${lapX}。`);
+          // the banner once per stretch of being behind, not every turn
+          if (!comeback[p]) await upTo(fx('banner', '逆袭!', { tone: 'blue', sub: `${SEATS[p].name}${e.amt > 0 ? ` 多得 ${e.amt} 点能量，` : ' '}${lapX}`, ms: 1100 }), 1200);
+          comeback[p] = true;
         } else if (e.why === 'card') { say(`${who(p)} 得到 ${e.amt} 点能量。`); fx('pulse', chips[p]); await pause(450); }
         break;
       case 'dice': {
@@ -1508,6 +1513,12 @@
   // one line of a property list: its picture, its name, and whatever goes on the right
   const row = (i, sub, right) => `<li class="${tint(i)}"><span class="pv">${art(i)}</span><span class="nm">${SPACES[i].n}<small>${sub}</small></span>${right}</li>`;
 
+  // how many cards a deck deals in this game's mode (duel adds its own cards)
+  const deckSize = (d) => {
+    const mode = isDuel() || (!st && cfg.mode === 'duel') ? 'duel' : 'classic';
+    if (ZB.deckSize) { try { return ZB.deckSize(mode, d); } catch (err) { /* fall back */ } }
+    return (d === 'chance' ? CHANCE : FATE).filter((c) => mode === 'duel' || !c.duel).length;
+  };
   function openSpace(i) {
     const sp = SPACES[i], s = view, b = { owner: s.owner, level: s.level };
     let kind = 'plain', g = 'var(--paint)', pills = `<span class="pill soft">${sp.st}</span>`, body = '';
@@ -1531,8 +1542,8 @@
       kind = d.kind; g = d.g;
       pills = `<span class="pill" style="--g:${g}${sp.t === 'chance' ? ';color:var(--ink)' : ''}">${d.tab}</span>` + pills;
       body = sp.t === 'chance'
-        ? `<p>停在这里抽一张机会卡，一共 ${CHANCE.length} 张。多半是好事：奖金、免费升级、会员卡、嘉年华门票，有的要你二选一。</p>`
-        : `<p>停在这里抽一张命运卡，一共 ${FATE.length} 张。可能交税、被龙卷风刮掉一层楼、和旅伴换位置，也可能得到一笔遗产。</p>`;
+        ? `<p>停在这里抽一张机会卡，一共 ${deckSize('chance')} 张。多半是好事：奖金、免费升级、会员卡、嘉年华门票，有的要你二选一。</p>`
+        : `<p>停在这里抽一张命运卡，一共 ${deckSize('fate')} 张。可能交税、被龙卷风刮掉一层楼、和旅伴换位置，也可能得到一笔遗产。</p>`;
     } else if (sp.t === 'fun') {
       kind = 'fun'; g = 'var(--fun)';
       pills = '<span class="pill" style="--g:var(--fun)">小游戏</span>' + pills;
@@ -2006,6 +2017,7 @@
     bountiesEl.innerHTML = ''; bountiesEl.dataset.k = '';
     buildCrew(st.players, st.mode === 'duel');
     bountiesEl.hidden = st.mode !== 'duel';
+    comeback = [false, false]; shownRound = st.round || 0;
     if (!keepStats) stats = newStats(st.players.length);
     keepStats = false;
     render(ZB.snap(st));
