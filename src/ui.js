@@ -2206,7 +2206,7 @@
     // the ribbon says how it ended: a monopoly, a narrow or a big win, a narrow or a clear loss; a spectator sees 终局
     const rib = !seated ? '终局' : o.why === 'monopoly' ? (lost ? '被垄断' : '垄断胜利') : lost ? (close ? '惜败' : '落败') : close ? '险胜' : o.why === 'last' ? '完胜' : '大胜';
     const why = o.why === 'monopoly' ? `垄断${(o.regions || []).map((g) => (REGIONS[g] ? REGIONS[g].n : g)).join('、')}，直接获胜` : o.why === 'last' ? (duel ? '对手破产，直接获胜' : '其他人都破产了')
-      : `走完 ${st.round} 回合，${second >= 0 ? (lost && close ? `只差 ${money(margin)}！` : `领先 ${money(margin)}`) : '身家最高'}`;
+      : `走完 ${st.round} 回合，${second >= 0 ? (lost ? (close ? `只差 ${money(margin)}！` : `落后 ${money(margin)}`) : `领先 ${money(margin)}`) : '身家最高'}`;
     const best = Math.max(1, ...o.rank.map((r) => worth(r.p)));
     const z = st.players.map((q, p) => statsOf(p));
     const owned = (q) => ZB.owned(st, q).length;
