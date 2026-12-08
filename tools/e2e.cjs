@@ -57,9 +57,10 @@ const url = arg('url', 'file://' + path.join(__dirname, '..', 'public', 'index.h
       const frame = document.getElementById('frame');
       const over = frame && frame.dataset.mode === 'over';
       const round = (document.getElementById('rn') || {}).textContent || '';
+      if (over) return { over, round, did: '' };
       // anything that looks like a collect / confirm button in an FX overlay comes first
       const overlay = Array.from(document.querySelectorAll('[class*="fx"] button, [role="dialog"] button')).filter(vis)
-        .find((b) => /收取|领取|收下|继续|好的|确定|开始|再来/.test(b.textContent) && !b.closest('#sheet'));
+        .find((b) => /收取|领取|收下|继续|好的|确定/.test(b.textContent) && !b.closest('#sheet') && !b.closest('.victory'));
       if (overlay) { overlay.click(); return { over, round, did: 'overlay:' + overlay.textContent.trim().slice(0, 8) }; }
       const sheet = document.getElementById('sheet');
       if (sheet && !sheet.hidden) {
