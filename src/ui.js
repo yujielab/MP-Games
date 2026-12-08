@@ -62,6 +62,7 @@
     shield: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6l8.6 3.1v6.4c0 5.4-3.6 9.6-8.6 11.3C7 20.7 3.4 16.5 3.4 11.1V4.7z"/><path d="M12 6.6l1.5 3.1 3.4.4-2.5 2.3.7 3.4-3.1-1.7-3 1.7.6-3.4-2.5-2.3 3.4-.4z" fill="#fff"/></svg>',
     raid: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5h2v9.2h-2z"/><path d="M4.6 3.4l13.2 2.8-.4 2-13.2-2.8z"/><path d="M15.9 7.2v4" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="15.9" cy="15.3" r="4.6"/><path d="M2 21.5h9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
     swap: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    crown: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>',
     rocket: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c3.6 2.6 5 6.4 4.6 11.2l2.6 3.6-1.2 3.6-3.4-2.2H9.4L6 19.9l-1.2-3.6 2.6-3.6C7 7.9 8.4 4.1 12 1.5z"/><circle cx="12" cy="9" r="1.9" fill="#fff"/><path d="M10.6 19.4h2.8L12 23z"/></svg>',
   };
 
@@ -321,7 +322,7 @@
       // progress only: the new pips pop
       [0, 1].forEach((p) => {
         const have = (b.have && b.have[p]) || 0;
-        Array.from(card.querySelectorAll(`.bp:nth-of-type(${p + 1}) i`)).forEach((pip, j) => {
+        Array.from(card.querySelectorAll('.bprog > .bp')[p].querySelectorAll('i')).forEach((pip, j) => {
           const on = j < have;
           if (on && !pip.classList.contains('on') && !reduced) { pip.classList.add('popin'); setTimeout(() => pip.classList.remove('popin'), 600); fx('sfx', 'pop'); }
           pip.classList.toggle('on', on);
@@ -626,8 +627,8 @@
     o = o || {};
     if (!(amt > 0)) { if (s) render(s); return; }
     const tone = o.tone || (amt >= 300 ? 'gold' : 'gain');
-    const n = fx('bigNumber', amt, { at: o.at || toks[p], tone, mult: o.m || undefined, label: o.label, size: o.size });
-    const c = fx('cashBurst', o.from || o.at || toks[p], chips[p], { tone: 'gain', amount: amt, count: Math.min(16, 3 + Math.round(amt / 45)) });
+    const n = fx('bigNumber', amt, { at: o.at || pieceAt(p), tone, mult: o.m || undefined, label: o.label, size: o.size });
+    const c = fx('cashBurst', o.from || o.at || pieceAt(p), chips[p], { tone: 'gain', amount: amt, count: Math.min(16, 3 + Math.round(amt / 45)) });
     await raw(reduced ? 0 : fast ? 140 : 320);
     if (s) render(s);
     await upTo(Promise.all([n, c]), budget(amt));
@@ -636,7 +637,7 @@
   async function payFx(p, amt, toEl, s, o) {
     o = o || {};
     if (!(amt > 0)) { if (s) render(s); return; }
-    const n = fx('bigNumber', amt, { at: toks[p], tone: 'loss', mult: o.m || undefined, label: o.label, size: o.size });
+    const n = fx('bigNumber', amt, { at: pieceAt(p), tone: 'loss', mult: o.m || undefined, label: o.label, size: o.size });
     const c = fx('cashBurst', chips[p], toEl, { tone: 'loss', amount: amt, count: Math.min(16, 3 + Math.round(amt / 45)) });
     if (amt >= 300) fx('shake', amt >= 600 ? 2 : 1);
     await raw(reduced ? 0 : fast ? 140 : 320);
@@ -644,11 +645,23 @@
     await upTo(Promise.all([n, c]), budget(amt));
   }
   const potEl = () => tops[15];
+  // a point just above a piece (the token element itself is a 0×0 anchor)
+  function pieceAt(p) {
+    const b = bodies[p] && bodies[p].getBoundingClientRect();
+    if (b && (b.width || b.height)) return { x: b.left + b.width / 2, y: b.top + b.height * 0.3 };
+    return chips[p] || null;
+  }
   const toEl = (to) => (typeof to === 'number' ? chips[to] : potEl());
   // a modal reward for the person who gets it on this device, a quick automatic one for everyone else
-  function rewardFx(p, o) {
-    const mine = decider(p) === 'me';
-    return upTo(fx('reward', Object.assign({ button: '收取', auto: mine ? (fast ? 2500 : 6000) : fast ? 700 : 1500, to: chips[p] }, o)), mine ? 9000 : 2600);
+  // A reward screen is for the person who won it, on their own device; anyone else gets a small named toast.
+  // The modal is awaited to the end (overlay gone), so nothing that follows plays underneath it.
+  const hotseat = () => !!(st && !net.on && st.players.filter((q) => !q.ai).length > 1);
+  function rewardFx(p, o, toast) {
+    if (decider(p) === 'me') {
+      const ribbon = o.ribbon && hotseat() ? `${SEATS[p].name} · ${o.ribbon}` : o.ribbon;
+      return upTo(fx('reward', Object.assign({ button: '收取', auto: fast ? 2500 : 6000, to: chips[p] }, o, { ribbon })), 15000);
+    }
+    return upTo(fx('toast', Object.assign({ title: o.title, items: o.items, tone: p ? 'blue' : 'red', who: { name: SEATS[p].name, color: `var(--p${p})` } }, toast || {})), 1500);
   }
 
   // ------------------------------------------------------------------ stats for the victory screen
@@ -660,8 +673,9 @@
     switch (e.t) {
       case 'pay': if (e.why === 'toll') { add(e.p, 'tollOut', e.amt); add(e.to, 'tollIn', e.amt); if (stats[e.to]) stats[e.to].best = Math.max(stats[e.to].best, e.amt); } break;
       case 'gain': case 'pot': z.best = Math.max(z.best, e.amt); if (e.t === 'pot') z.pot += e.amt; break;
-      case 'lap': z.laps++; break;
-      case 'bounty': z.bounty++; break;
+      case 'lap': z.laps++; z.best = Math.max(z.best, e.amt || 0); break;
+      case 'bounty': z.bounty++; z.best = Math.max(z.best, (e.prize && e.prize.cash) || 0); break;
+      case 'raid-miss': case 'cashout': z.best = Math.max(z.best, e.amt || 0); break;
       case 'raid': z.raid++; break;
       case 'buyout': z.buyout++; break;
       case 'mult': z.mult = Math.max(z.mult, e.m); break;
@@ -869,7 +883,7 @@
         signSpace(e.i, s, line); say(line);
         bubble(e.i);
         fx('sfx', 'shield');
-        fx('bigNumber', e.amt, { at: toks[p], tone: 'gold', label: isDuel() ? '防护罩挡下' : '会员卡免单', size: 'm' });
+        fx('bigNumber', e.amt, { at: pieceAt(p), tone: 'gold', label: isDuel() ? '防护罩挡下' : '会员卡免单', size: 'm' });
         render(s);
         await pause(1100);
         break;
@@ -975,7 +989,7 @@
         if (z.shield) items.push({ kind: 'shield', amount: z.shield, label: '防护罩' });
         if (z.raid) items.push({ kind: 'html', html: `<span class="rw-raid">${SVG.raid}</span>`, label: '拆迁队' });
         if (card) { const r = card.getBoundingClientRect(); fx('fireworks', r.left + r.width / 2, r.top + r.height / 2, 1); }
-        await rewardFx(p, { ribbon: '悬赏完成', title: m.t, items });
+        await rewardFx(p, { ribbon: decider(p) === 'me' && !hotseat() ? '你完成悬赏!' : '悬赏完成', title: m.t, items }, { title: `抢先完成「${m.t}」` });
         render(s);
         break;
       }
@@ -996,7 +1010,8 @@
         here(e.i); pop(e.i);
         const lost = e.lv < 0;
         say(lost ? `${who(p)} 的拆迁队把 ${who(e.o)} 的${label(e.i)}夷为平地，地契回到银行。` : `${who(p)} 的拆迁队拆掉了 ${who(e.o)} 的${label(e.i)}一层，现在是${LEVELS[e.lv]}。`);
-        await upTo(fx('banner', '拆迁队!', { tone: 'red', sub: `目标：${label(e.i)}`, ms: 800 }), 800);
+        // the banner first, all the way out, then the hit where it can be seen
+        await upTo(fx('banner', '拆迁队!', { tone: 'red', sub: `目标：${label(e.i)}`, ms: 450 }), 1400);
         fx('sfx', 'boom');
         const hit = fx('impact', tops[e.i], { kind: 'raid', tone: 'loss' });
         fx('shake', lost ? 3 : 2);
@@ -1011,7 +1026,7 @@
       case 'raid-block':
         here(e.i);
         say(`${who(e.o)} 的防护罩挡住了 ${who(p)} 的拆迁队，${label(e.i)}安然无恙。`);
-        await upTo(fx('banner', '拆迁队!', { tone: 'red', sub: `目标：${label(e.i)}`, ms: 700 }), 700);
+        await upTo(fx('banner', '拆迁队!', { tone: 'red', sub: `目标：${label(e.i)}`, ms: 450 }), 1400);
         bubble(e.i);
         fx('sfx', 'shield');
         render(s);
@@ -1072,6 +1087,7 @@
   async function playEvents(evs) {
     const id = run;
     busy = true;
+    waitSeq++;
     stopClock();
     // a fund-raising sheet that is no longer needed goes away (the sale may have been made on another device)
     if (!sheet.hidden && sheetBody.querySelector('[data-sell]') && !(st.wait && st.wait.k === 'raise')) closeSheet();
@@ -1083,6 +1099,7 @@
     }
     if (id !== run) return;
     busy = false;
+    if (net.newHost && amHost()) { net.newHost = false; say('你现在是房主，由你的设备接着运行这一局。'); }
     save();
     if (net.on && net.queue.length) pump(); else step();
   }
@@ -1099,7 +1116,7 @@
     clearTimeout(clock.timer); clearInterval(clock.tick);
     if (clock.ring) { try { clock.ring.stop(); } catch (err) { /* gone */ } }
     if (clock.el) { clock.el.classList.remove('clocked', 'hurry'); clock.el.removeAttribute('data-left'); if (clock.el.classList.contains('tclock')) clock.el.remove(); }
-    clock.ring = null; clock.el = null; clock.end = 0;
+    clock.ring = null; clock.el = null; clock.end = 0; clock.key = '';
   }
   // the ring goes round whatever is the main control right now (it moves when the buttons are redrawn)
   function clockTarget() {
@@ -1128,9 +1145,14 @@
     clock.ring = fx('ring', el, left) || null;
     if (clock.ring && clock.ring.set) { try { clock.ring.set(left / DECIDE_MS); } catch (err) { /* fine */ } }
   }
-  const HOST_GRACE = 20000;
-  function startClock(onTimeout, ms, enforceMs) {
+  const HOST_GRACE = 20000, ABSENT_GRACE = 10000;
+  let waitSeq = 0; // counts replays on this device: a wait is the same wait until the next replay
+  const clockKey = (w) => waitSeq + ':' + w.k + ':' + w.p;
+  function startClock(onTimeout, ms, enforceMs, key, force) {
+    // the same decision keeps its clock (a redraw, someone joining the room): it never starts over
+    if (key && clock.key === key && clock.end && !force) { clockAttach(); return; }
     stopClock();
+    clock.key = key || '';
     ms = ms || DECIDE_MS;
     clock.end = Date.now() + ms;
     clock.last = 99;
@@ -1159,22 +1181,12 @@
     }
     const d = decider(w.p);
     if (d === 'away') {
-      // someone else's decision, on their own device
+      // someone else's decision, on their own device (or a seat that just dropped out, kept for a short grace)
       wait(w.p);
       const game = w.k === 'wheel' || w.k === 'quiz' || w.k === 'hilo';
       if (game && !fast) gameView(w, false);
       if (w.k === 'pick') showChoice(w);
-      if (isDuel()) {
-        // everyone sees the clock. The guest's own device makes the call at 0; the host only steps in after a grace
-        // period (a guest may still be replaying the last moves, or may have dropped out)
-        const id = run, at = net.seq;
-        startClock(() => {
-          if (id !== run || busy || !st || !st.wait || !amHost() || decider(st.wait.p) !== 'away' || net.seq !== at) return;
-          const evs = ZB.act(st, ZB.ai(st));
-          broadcast(evs);
-          playEvents(evs);
-        }, DECIDE_MS, amHost() ? DECIDE_MS + HOST_GRACE : 0);
-      }
+      if (isDuel()) hostClock(w);
       if (amHost()) drain();
       return;
     }
@@ -1187,13 +1199,40 @@
       const a = ZB.ai(st);
       // in a duel the computer's choices are shown before they land: its multiplier, its raid target, its buyout
       const ms = isDuel() && !fast ? aiPreview(w, a) : 0;
-      setTimeout(() => { if (id === run) dispatch(a); }, ms || (fast ? 200 : w.k === 'roll' ? 350 : game ? 1300 : w.k === 'pick' ? 1100 : 650));
+      setTimeout(() => { if (id === run && st && st.wait === w) dispatch(a, true); }, ms || (fast ? 200 : w.k === 'roll' ? 350 : game ? 1300 : w.k === 'pick' ? 1100 : 650));
     } else ask(w);
   }
 
-  function dispatch(a) {
+  // Online duel clock for a decision made on another device. Everyone shows a 25 s ring. The deciding device plays the
+  // timeout itself; the host is the backstop. Its deadline counts from the moment the guest reports that its prompt is
+  // on screen ('seen'), so replay lag never eats into the guest's time; before that it allows a long grace, and a
+  // seat whose player has dropped out gets a short one.
+  function hostClock(w, force) {
+    const key = clockKey(w), seat = net.seats && net.seats[w.p];
+    let enforce = 0;
+    if (amHost()) {
+      const seen = net.seen && net.seen.seq === net.seq ? net.seen.at : 0;
+      enforce = seen ? Math.max(1000, seen + DECIDE_MS + 2500 - Date.now())
+        : seat && seat.cid && !present(seat.cid) ? ABSENT_GRACE : DECIDE_MS + HOST_GRACE;
+    }
+    const id = run, at = net.seq;
+    startClock(() => {
+      if (id !== run || busy || !st || !st.wait || !amHost() || decider(st.wait.p) !== 'away' || net.seq !== at) return;
+      const p = st.wait.p;
+      say(`${who(p)} 超时，电脑代为决定。`);
+      const evs = ZB.act(st, timeoutAct(st));
+      broadcast(evs, false, { timeout: p });
+      playEvents(evs);
+    }, DECIDE_MS, enforce, key, !!force);
+  }
+
+  // `auto`: the computer's own move or a timeout. Anything else is a tap on this device, and only counts when this
+  // device makes the current decision.
+  function dispatch(a, auto) {
     if (busy || !st || st.over || !st.wait) return;
     const p = st.wait.p;
+    if (!auto && decider(p) !== 'me') return;
+    if (st.wait.k === 'roll') rollM = 1;
     if (net.on && !amHost()) {
       // a guest's move goes to the host, who applies it and sends everyone what happened
       if (decider(p) !== 'me') return;
@@ -1211,6 +1250,14 @@
     playEvents(evs);
   }
 
+  // what a timeout plays: the computer's choice, but never gambling the absent player's energy or cash
+  function timeoutAct(st) {
+    const w = st.wait, a = ZB.ai(st);
+    if (!w || !a) return a;
+    if (w.k === 'roll') return { type: 'roll', m: 1 };
+    if (w.k === 'buyout' || w.k === 'bet' || w.k === 'react') return { type: w.k, yes: false };
+    return a;
+  }
   const MULT_COST = (ZB.DUEL && ZB.DUEL.multCost) || { 1: 0, 2: 2, 3: 4, 5: 7 };
   let rollM = 1;
   function ask(w) {
@@ -1264,7 +1311,9 @@
     // in a duel nobody can stall: when the clock runs out the computer makes this call
     if (isDuel()) {
       const id = run, at = w;
-      startClock(() => { if (id === run && !busy && st && st.wait === at) { say(`${who(p)} 超时，自动替你决定。`); dispatch(ZB.ai(st)); } });
+      startClock(() => { if (id === run && !busy && st && st.wait === at) { say(`${who(p)} 超时，电脑代为决定。`); dispatch(timeoutAct(st), true); } }, DECIDE_MS, undefined, clockKey(w));
+      // tell the host this prompt is on screen now, so its backstop clock counts from here
+      if (net.on && !amHost()) send({ t: 'act', a: { type: 'seen' }, seq: net.seq });
     }
   }
 
@@ -1292,7 +1341,7 @@
       btns.classList.add('pad');
       return;
     }
-    if (!ok(rollM) || opts.indexOf(rollM) < 0) rollM = 1;
+    rollM = 1; // every roll prompt starts at x1
     btns.innerHTML = `<div class="launch" style="--pc:var(--p${p})">`
       + `<span class="pad-en" title="能量">${SVG.bolt}<b>${en}</b><small>能量</small></span>`
       + `<button type="button" class="go" aria-label="${w.again ? '再掷一次' : '掷骰子'}"><span class="go-in"><b>GO</b><small>${w.again ? '再掷一次' : '掷骰子'}</small></span></button>`
@@ -1344,6 +1393,7 @@
     }
     if (w.k === 'raid' || (w.k === 'fly' && (a.type === 'fly' || a.type === 'raid-call'))) {
       startPick(w.k === 'raid' ? 'raid' : 'fly', w);
+      pick.preview = true;
       const to = a.type === 'raid' ? a.i : a.type === 'fly' ? a.to : null;
       if (w.k === 'raid') signRaid(-1, view);
       setTimeout(() => {
@@ -1664,6 +1714,8 @@
     if (!c) return;
     const i = +c.dataset.i;
     if (pick) {
+      // a preview of someone else's choice is only to look at
+      if (pick.preview || !st || !st.wait || decider(st.wait.p) !== 'me') return;
       if (pick.opts.indexOf(i) < 0) return;
       pick.sel = i;
       cells.forEach((x, k) => x.classList.toggle('sel', k === i));
@@ -1706,7 +1758,8 @@
     if (q && /^[a-z0-9.-]+(:\d+)?$/i.test(q)) return q;
     return /(^|\.)cuven\.us$/.test(location.hostname) ? location.host : 'mp.cuven.us';
   })();
-  const net = { on: false, want: false, ws: null, code: '', cid: '', name: '', host: '', members: [], seats: null, seq: 0, queue: [], inbox: [], retry: 0, timer: 0 };
+  const GONE_MS = 30000;
+  const net = { gone: {}, seen: null, on: false, want: false, ws: null, code: '', cid: '', name: '', host: '', members: [], seats: null, seq: 0, queue: [], inbox: [], retry: 0, timer: 0 };
   const names0 = SEATS.map((x) => x.name);
   const cleanName = (x) => String(x || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim().slice(0, 8);
   try {
@@ -1721,15 +1774,32 @@
     if (!net.on || !net.seats) return st.players[p].ai ? 'ai' : 'me';
     const s = net.seats[p] || { ai: true };
     if (s.cid && s.cid === net.cid) return 'me';
-    if (s.ai || !present(s.cid)) return amHost() ? 'ai' : 'away'; // the host plays for anyone who has dropped out
+    if (s.ai) return amHost() ? 'ai' : 'away';
+    // the host plays for anyone who has dropped out, after a short grace in case they are only reloading
+    if (!present(s.cid)) return amHost() && Date.now() - (net.gone[s.cid] || 0) > GONE_MS ? 'ai' : 'away';
     return 'away';
+  }
+  // who is in their seat: a player who drops out is marked on their panel, and everyone is told
+  function seatPresence(wasHere) {
+    if (!net.seats || !st) return;
+    net.seats.forEach((x, p) => {
+      if (!x || !x.cid || x.cid === net.cid) return;
+      const here = present(x.cid);
+      if (!here && !net.gone[x.cid]) net.gone[x.cid] = Date.now();
+      if (here) delete net.gone[x.cid];
+      if (chips[p]) chips[p].classList.toggle('off', !here);
+      if (wasHere[p] !== undefined && wasHere[p] !== here && frame.dataset.mode === 'play') {
+        say(here ? `${who(p)} 回来了。` : `${who(p)} 离线了，暂时由电脑代打。`);
+        fx('toast', { title: here ? '回来了' : '离线了，电脑代打', items: [], tone: here ? 'blue' : 'red', who: { name: SEATS[p].name, color: `var(--p${p})` } });
+      }
+    });
   }
   function send(m) {
     try { if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(m)); } catch (err) { /* reconnecting */ }
   }
-  function broadcast(evs, start) {
+  function broadcast(evs, start, extra) {
     net.seq++;
-    send({ t: 'ev', evs, st, seq: net.seq, seats: net.seats, start: !!start });
+    send(Object.assign({ t: 'ev', evs, st, seq: net.seq, seats: net.seats, start: !!start }, extra || {}));
   }
   // seat names follow the people in them
   function nameSeats(seats) {
@@ -1759,8 +1829,12 @@
   function onMessage(m) {
     if (m.t === 'members') {
       const was = net.host;
+      const before = st && st.wait && net.seats ? decider(st.wait.p) : '';
+      const wasHere = net.seats ? net.seats.map((x) => !!(x && x.cid && present(x.cid))) : [];
       net.members = (Array.isArray(m.list) ? m.list : []).slice(0, 12).map((x) => ({ cid: String(x.cid), name: cleanName(x.name) }));
       net.host = String(m.host || '');
+      seatPresence(wasHere);
+      const changed = !!(st && st.wait && net.seats && decider(st.wait.p) !== before);
       if (frame.dataset.mode === 'lobby') {
         if (!net.greeted && net.members.length) {
           net.greeted = true;
@@ -1768,8 +1842,8 @@
         }
         syncLobby(); lobbyButtons();
       }
-      else if (st && !st.over && !busy && was !== net.host && amHost()) { say('你现在是房主，由你的设备接着运行这一局。'); step(); }
-      else if (st && !st.over && !busy && amHost()) step(); // someone dropped out or came back
+      else if (st && !st.over && was !== net.host && amHost()) { net.newHost = true; if (!busy) { say('你现在是房主，由你的设备接着运行这一局。'); net.newHost = false; step(); } }
+      else if (st && !st.over && !busy && amHost() && changed) step(); // a seated player dropped out or came back (spectators change nothing)
     } else if (m.t === 'cfg' && !amHost()) {
       const c = m.cfg || {};
       cfg = { mode: c.mode === 'duel' ? 'duel' : 'classic', n: [2, 3, 4].includes(c.n) ? c.n : cfg.n, humans: cfg.humans, rounds: [20, 30, 50, 0].includes(c.rounds) ? c.rounds : cfg.rounds,
@@ -1792,6 +1866,14 @@
       if (st.over) showOver(); else { signTurn(st.wait ? st.wait.p : st.cur, false, view); step(); }
     } else if (m.t === 'act') {
       if (!amHost()) return;
+      if (m.a && m.a.type === 'seen') {
+        const seat = st && st.wait && net.seats && net.seats[st.wait.p];
+        if (seat && seat.cid === String(m.from || '') && m.seq === net.seq) {
+          net.seen = { seq: net.seq, at: Date.now() };
+          if (!busy && decider(st.wait.p) === 'away' && isDuel()) hostClock(st.wait, true);
+        }
+        return;
+      }
       net.inbox.push({ a: m.a, from: String(m.from || '') });
       if (!busy) drain();
     } else if (m.t === 'reset') {
@@ -1812,6 +1894,7 @@
       enter(m.st, '大家从肯尼迪机场出发。');
       sweep();
     } else st = m.st;
+    if (typeof m.timeout === 'number' && SEATS[m.timeout]) say(`${who(m.timeout)} 超时，电脑代为决定。`);
     playEvents(Array.isArray(m.evs) ? m.evs : []);
   }
 
@@ -2087,37 +2170,64 @@
         : [{ t: '等房主开新局', main: true, off: true, go: () => {} }, { t: '离开房间', go: leaveRoom }];
     } else list = [{ t: '再来一局', main: true, go: newGame }, { t: '回到开始', go: showLobby }];
     buttons(list);
-    showVictory(o, list);
+    // a duel settles with both worths counting up side by side and the margin stamped, then the card
+    const id = run;
+    if (isDuel() && o.rank.length > 1 && !reduced) {
+      const w = (p) => (o.worth && o.worth[p] != null ? o.worth[p] : (o.rank.find((r) => r.p === p) || {}).worth || 0);
+      const a = o.rank[0].p, b = o.rank[1].p, margin = o.margin != null ? o.margin : w(a) - w(b);
+      const side = (p) => ({ name: SEATS[p].name, color: `var(--p${p})`, amount: w(p) });
+      const total = w(a) + w(b) || 1;
+      upTo(fx('tally', { left: side(0), right: side(1), margin, title: o.why === 'monopoly' ? '垄断!' : o.why === 'last' ? '破产!' : margin < total * 0.1 ? `险胜 ${money(margin)}` : `大胜 ${money(margin)}` }), 2400)
+        .then(() => { if (id === run && st && st.over) showVictory(o, list); });
+    } else showVictory(o, list);
   }
 
   // ------------------------------------------------------------------ the victory screen
   let vic = null;
-  function closeVictory() { if (vic) { vic.remove(); vic = null; } }
+  function closeVictory() { if (vic) { vic.remove(); vic = null; } btns.style.visibility = ''; }
+  // The game's stats: the engine keeps them in the state (the same on every device, kept across reloads); this
+  // device's own count is the fallback for an older engine.
+  function statsOf(p) {
+    const e = st && st.stats && st.stats[p];
+    if (e) return { tollIn: e.tollsIn || 0, best: e.biggest || 0, laps: e.laps || 0, bounty: e.bounties || 0, raid: e.raids || 0, blocks: e.blocks || 0, buyout: e.buyouts || 0, mult: e.maxMult || 1, reacts: e.reacts || 0, eng: true };
+    return (stats && stats[p]) || newStats(st.players.length)[0];
+  }
   function showVictory(o, list) {
     closeVictory();
-    const win = o.rank[0].p, n = st.players.length, duel = isDuel();
-    const mineHere = !net.on ? !st.players[win].ai : decider(win) === 'me';
-    const anyHuman = st.players.some((q, p) => decider(p) === 'me');
-    const lost = anyHuman && !mineHere && (!duel || st.players.filter((q, p) => decider(p) === 'me').length === 1);
-    const why = o.why === 'monopoly' ? `垄断${(o.regions || []).map((g) => (REGIONS[g] ? REGIONS[g].n : g)).join('、')}，直接获胜` : o.why === 'last' ? (duel ? '对手破产，直接获胜' : '其他人都破产了') : `走完 ${st.round} 回合，身家最高`;
-    const best = Math.max(1, ...o.rank.map((r) => r.worth));
-    const z = stats || newStats(n);
+    const win = o.rank[0].p, duel = isDuel();
+    const mine = st.players.map((q, p) => decider(p) === 'me');
+    const seated = mine.some(Boolean), solo = mine.filter(Boolean).length === 1;
+    const lost = seated && solo && !mine[win];
+    const worth = (p) => (o.worth && o.worth[p] != null ? o.worth[p] : (o.rank.find((r) => r.p === p) || {}).worth || 0);
+    const second = o.rank[1] ? o.rank[1].p : -1;
+    const margin = o.margin != null ? o.margin : second >= 0 ? worth(win) - worth(second) : 0;
+    const total = o.rank.reduce((a, r) => a + (r.out ? 0 : worth(r.p)), 0) || 1;
+    const close = o.why === 'rounds' && margin < total * 0.1;
+    // the ribbon says how it ended: a monopoly, a narrow or a big win, a narrow or a clear loss; a spectator sees 终局
+    const rib = !seated ? '终局' : o.why === 'monopoly' ? (lost ? '被垄断' : '垄断胜利') : lost ? (close ? '惜败' : '落败') : close ? '险胜' : o.why === 'last' ? '完胜' : '大胜';
+    const why = o.why === 'monopoly' ? `垄断${(o.regions || []).map((g) => (REGIONS[g] ? REGIONS[g].n : g)).join('、')}，直接获胜` : o.why === 'last' ? (duel ? '对手破产，直接获胜' : '其他人都破产了')
+      : `走完 ${st.round} 回合，${second >= 0 ? (lost && close ? `只差 ${money(margin)}！` : `领先 ${money(margin)}`) : '身家最高'}`;
+    const best = Math.max(1, ...o.rank.map((r) => worth(r.p)));
+    const z = st.players.map((q, p) => statsOf(p));
+    const owned = (q) => ZB.owned(st, q).length;
     const rowsStat = [
-      ['收过路费', (q) => money(z[q].tollIn)], ['最大一笔进账', (q) => money(z[q].best)], ['买下产业', (q) => z[q].buys + ' 处'],
+      ['收过路费', (q) => money(z[q].tollIn)], ['最大一笔进账', (q) => money(z[q].best)], [o.why === 'rounds' ? '持有产业' : '最后的产业', (q) => owned(q) + ' 处'],
       ['经过起点', (q) => z[q].laps + ' 次'],
-    ].concat(duel ? [['完成悬赏', (q) => z[q].bounty + ' 个'], ['拆迁成功', (q) => z[q].raid + ' 次'], ['强行收购', (q) => z[q].buyout + ' 次'], ['最高倍率', (q) => 'x' + z[q].mult]] : [['旅行基金', (q) => money(z[q].pot)]]);
+    ].concat(duel ? [['完成悬赏', (q) => z[q].bounty + ' 个'], ['拆迁成功', (q) => z[q].raid + ' 次'], ['强行收购', (q) => z[q].buyout + ' 次'], ['最高倍率', (q) => 'x' + z[q].mult]] : z[0].eng ? [] : [['旅行基金', (q) => money(z[q].pot || 0)]]);
     const order = o.rank.map((r) => r.p);
     const head = `<tr><th></th>${order.map((q) => `<th style="--pc:var(--p${q})">${badge(q)}<span>${SEATS[q].name}</span></th>`).join('')}</tr>`;
     const body = rowsStat.map(([t, f]) => `<tr><th>${t}</th>${order.map((q) => `<td>${f(q)}</td>`).join('')}</tr>`).join('');
+    // a monopoly win is about regions, not money: a crown row first, worth second
+    const crown = o.why === 'monopoly' ? `<div class="vic-crown">${(o.regions || []).map((g) => `<span style="--g:var(--${g})">${SVG.crown}${REGIONS[g] ? REGIONS[g].n : g}</span>`).join('')}</div>` : '';
     vic = document.createElement('div');
-    vic.className = 'victory' + (lost ? ' lost' : '');
+    vic.className = 'victory' + (lost ? ' lost' : '') + (seated ? '' : ' neutral');
     vic.setAttribute('role', 'dialog');
     vic.setAttribute('aria-label', `${SEATS[win].name}赢了`);
     vic.innerHTML = `<div class="vic-card" style="--pc:var(--p${win});--pd:var(--p${win}d)">`
-      + `<div class="vic-rib"><span>${lost ? '惜败' : '胜利'}</span></div>`
+      + `<div class="vic-rib"><span>${rib}</span></div>`
       + `<div class="vic-hero"><span class="vic-rays"></span>${badge(win)}</div>`
-      + `<h2 class="vic-name">${SEATS[win].name}赢了</h2><p class="vic-why">${why}</p>`
-      + `<ol class="vic-rank">${o.rank.map((r, k) => `<li style="--pc:var(--p${r.p});--w:${r.out ? 4 : Math.max(6, Math.round((r.worth / best) * 100))}%"><span class="place">${k + 1}</span>${badge(r.p)}<span class="nm">${SEATS[r.p].name}</span><b class="amt" data-v="${r.out ? 0 : r.worth}">${r.out ? '破产' : '$0'}</b></li>`).join('')}</ol>`
+      + `<h2 class="vic-name">${SEATS[win].name}赢了</h2><p class="vic-why">${why}</p>${crown}`
+      + `<ol class="vic-rank">${o.rank.map((r, k) => `<li style="--pc:var(--p${r.p});--w:${r.out ? 4 : Math.max(6, Math.round((worth(r.p) / best) * 100))}%"><span class="place">${k + 1}</span>${badge(r.p)}<span class="nm">${SEATS[r.p].name}</span><b class="amt" data-v="${r.out ? 0 : worth(r.p)}">${r.out ? '破产' : '$0'}</b></li>`).join('')}</ol>`
       + `<table class="vic-stats">${head}${body}</table>`
       + `<div class="vic-btns"></div></div>`;
     const bb = vic.querySelector('.vic-btns');
@@ -2132,8 +2242,10 @@
     document.body.appendChild(vic);
     // worth counts up, fireworks over the top
     vic.querySelectorAll('.vic-rank .amt').forEach((el, k) => { const v = +el.dataset.v; if (v > 0) setTimeout(() => { if (!fx('countTo', el, 0, v, { ms: 1200 })) el.textContent = money(v); }, 350 + k * 180); });
+    // the page's own buttons hide under the card (they come back with 看棋盘)
+    btns.style.visibility = 'hidden';
     fx('sfx', lost ? 'lose' : 'win');
-    if (!lost && !reduced) {
+    if (!lost && seated && !reduced) {
       setTimeout(() => fx('sfx', 'fanfare'), 500);
       const W = innerWidth, H = innerHeight;
       [[0.2, 0.22], [0.8, 0.2], [0.5, 0.12], [0.3, 0.35], [0.7, 0.33]].forEach(([x, y], k) => setTimeout(() => { if (vic) fx('fireworks', W * x, H * y, 2); }, 300 + k * 450));
