@@ -9,7 +9,9 @@ const { load, play } = require('./lib');
 const args = process.argv.slice(2);
 const GAMES = +(args.find((a) => /^\d+$/.test(a)) || 2000);
 const JSON_OUT = args.includes('--json');
-const ri = args.indexOf('--rounds'), ROUNDS = ri >= 0 ? +args[ri + 1] : 15;
+const ri = args.indexOf('--rounds'), ROUNDS = ri >= 0 ? +args[ri + 1] : 25;
+// "trailing at 60% of the game": the worth gap at the start of this round; "mid": at the start of the middle round
+const R60 = Math.floor(0.6 * ROUNDS) + 1, RMID = Math.floor(0.5 * ROUNDS) + 1;
 const ZB = load('src/engine.js');
 if (process.env.TUNE) {
   const t = JSON.parse(process.env.TUNE);
@@ -24,7 +26,7 @@ const sum = (a) => a.reduce((x, y) => x + y, 0);
 const pct = (a, q) => { const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(q * b.length))]; };
 
 const S = {
-  bank: [], tolls: [], cash8: [], turns: [], rolls: [], rounds: [], why: {}, seatWins: [0, 0], trailing10: 0, trailing10Won: 0, bounties: [], bountyIds: {},
+  gapMid: [], gapEnd: [], bank: [], tolls: [], cash8: [], turns: [], rolls: [], rounds: [], why: {}, seatWins: [0, 0], trailing10: 0, trailing10Won: 0, bounties: [], bountyIds: {},
   mult: {}, raids: [], raidBlocks: [], raidMiss: [], buyouts: [], buyoutOffers: [], tollBlocks: [], finalLeadChanges: [],
   leadChanges: [], margins: [], comeback: [], bigSwings: [], tollMax: [], potWins: [], busts: 0, finalReached: 0,
 };
@@ -32,7 +34,7 @@ const t0 = Date.now();
 for (let g = 0; g < GAMES; g++) {
   const cfg = { mode: 'duel', players: [{ name: 'A', ai: true }, { name: 'B', ai: true }], rounds: ROUNDS };
   const c = { bank: 0, tolls: 0, cash8: null, rolls: 0, turns: 0, bounties: 0, raids: 0, raidBlocks: 0, raidMiss: 0, buyouts: 0, offers: 0, tollBlocks: 0, finalLC: 0, lc: 0, cb: 0, big: 0, tollMax: 0, pot: 0 };
-  let leader = 0, at10 = null, lastMult = null;
+  let leader = 0, at10 = null, lastMult = null, mid = null;
   const st = play(ZB, cfg, 777000 + g, (evs, st) => {
     for (const e of evs) {
       const s = e.s;
@@ -46,7 +48,9 @@ for (let g = 0; g < GAMES; g++) {
       assert.strictEqual(s.bounties.length, 3);
       assert.strictEqual(new Set(s.bounties.map((b) => b.id)).size, 3, 'bounties on the board are distinct');
       switch (e.t) {
-        case 'turn': if (s.round === 8 && c.cash8 === null) c.cash8 = s.cash[0] + s.cash[1]; c.turns++; if (s.round === 10 && at10 === null) at10 = worthOf(s, 0) - worthOf(s, 1); break;
+        case 'turn': if (s.round === 8 && c.cash8 === null) c.cash8 = s.cash[0] + s.cash[1]; c.turns++; if (s.round === R60 && at10 === null) at10 = worthOf(s, 0) - worthOf(s, 1);
+          if (s.round === RMID && mid === null) mid = { gap: Math.abs(worthOf(s, 0) - worthOf(s, 1)), tot: worthOf(s, 0) + worthOf(s, 1) };
+          break;
         case 'mult': S.mult[e.m] = (S.mult[e.m] || 0) + 1; lastMult = e; break;
         case 'dice': c.rolls++; assert.ok(lastMult && lastMult.p === e.p, 'mult comes before dice'); lastMult = null; break;
         case 'bounty': c.bank += e.prize.cash; c.bounties++; S.bountyIds[e.id] = (S.bountyIds[e.id] || 0) + 1; break;
@@ -81,6 +85,7 @@ for (let g = 0; g < GAMES; g++) {
   S.tollMax.push(c.tollMax); S.potWins.push(c.pot);
   if (st.over.why === 'rounds') {
     const r = st.over.rank;
+    if (mid) { S.gapMid.push(mid.gap / mid.tot); S.gapEnd.push((r[0].worth - r[1].worth) / (r[0].worth + r[1].worth)); }
     S.margins.push((r[0].worth - r[1].worth) / Math.max(1, r[0].worth + r[1].worth));
   }
 }
@@ -91,8 +96,9 @@ const out = {
   games: GAMES, rounds: ROUNDS, ms: Date.now() - t0,
   turnsAvg: +avg(S.turns).toFixed(1), turnsP10: pct(S.turns, 0.1), turnsP50: pct(S.turns, 0.5), turnsP90: pct(S.turns, 0.9), rollsAvg: +avg(S.rolls).toFixed(1),
   why: S.why, seat0WinPct: +(100 * S.seatWins[0] / GAMES).toFixed(1),
-  trailingAtRound10WinsPct: +(100 * S.trailing10Won / Math.max(1, S.trailing10)).toFixed(1),
-  bountiesPerGame: +avg(S.bounties).toFixed(2), bountiesP10: pct(S.bounties, 0.1),
+  trailingAt60WinsPct: +(100 * S.trailing10Won / Math.max(1, S.trailing10)).toFixed(1),
+  bountiesPerGame: +avg(S.bounties).toFixed(2), bountiesPerTurn: +(avg(S.bounties) / avg(S.turns)).toFixed(2),
+  gapMidPct: +(100 * avg(S.gapMid)).toFixed(1), gapEndPct: +(100 * avg(S.gapEnd)).toFixed(1), bountiesP10: pct(S.bounties, 0.1),
   multUsePct: Object.fromEntries(Object.entries(S.mult).map(([m, k]) => ['x' + m, +(100 * k / multTotal).toFixed(1)])),
   raidsPerGame: +avg(S.raids).toFixed(2), raidBlocksPerGame: +avg(S.raidBlocks).toFixed(2), raidMissPerGame: +avg(S.raidMiss).toFixed(2),
   buyoutsPerGame: +avg(S.buyouts).toFixed(2), buyoutOffersPerGame: +avg(S.buyoutOffers).toFixed(2), tollBlocksPerGame: +avg(S.tollBlocks).toFixed(2),
