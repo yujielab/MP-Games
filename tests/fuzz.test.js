@@ -6,7 +6,7 @@ const { load, mulberry32 } = require('./lib');
 const ZB = load('src/engine.js');
 
 const junk = [undefined, null, 'x', '1', 1.5, -1, 99, NaN, [], [1], {}, true, 'true', 'false', 0.5, '0'];
-const types = ['roll', 'buy', 'up', 'bet', 'buyout', 'fly', 'raid-call', 'pick', 'fun', 'spin', 'answer', 'hilo', 'raid', 'sell', 'nope'];
+const types = ['react', 'roll', 'buy', 'up', 'bet', 'buyout', 'fly', 'raid-call', 'pick', 'fun', 'spin', 'answer', 'hilo', 'raid', 'sell', 'nope'];
 const fields = ['yes', 'to', 'o', 'g', 'a', 'i', 'm'];
 
 function wellFormed(st, a) {
@@ -15,7 +15,7 @@ function wellFormed(st, a) {
   const isInt = Number.isInteger;
   switch (w.k) {
     case 'roll': return a.type === 'roll' && (!st.mode || a.m === undefined || (isInt(a.m) && w.mults.includes(a.m)));
-    case 'buy': case 'up': case 'bet': case 'buyout': return a.type === w.k && typeof a.yes === 'boolean';
+    case 'buy': case 'up': case 'bet': case 'buyout': case 'react': return a.type === w.k && typeof a.yes === 'boolean';
     case 'fly': return (a.type === 'raid-call' && w.raid) || (a.type === 'fly' && (a.to === null || (isInt(a.to) && w.opts.includes(a.to))));
     case 'pick': return a.type === 'pick' && (a.o === 0 || a.o === 1);
     case 'fun': return a.type === 'fun' && ['wheel', 'quiz', 'hilo'].includes(a.g);

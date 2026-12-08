@@ -9,7 +9,7 @@ const { load, play } = require('./lib');
 const args = process.argv.slice(2);
 const GAMES = +(args.find((a) => /^\d+$/.test(a)) || 2000);
 const JSON_OUT = args.includes('--json');
-const ri = args.indexOf('--rounds'), ROUNDS = ri >= 0 ? +args[ri + 1] : 25;
+const ri = args.indexOf('--rounds'), ROUNDS = ri >= 0 ? +args[ri + 1] : 30;
 // "trailing at 60% of the game": the worth gap at the start of this round; "mid": at the start of the middle round
 const R60 = Math.floor(0.6 * ROUNDS) + 1, RMID = Math.floor(0.5 * ROUNDS) + 1;
 const ZB = load('src/engine.js');

@@ -14,8 +14,10 @@ for (let g = 0; g < GAMES; g++) {
   const cfg = { players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, ai: i % 2 === 0 })), rounds };
   if (g % 5 === 0) cfg.players.forEach((p) => { p.ai = true; });
   const a = [], b = [];
-  const stA = play(NEW, cfg, 1000 + g, (evs, st, act) => a.push(JSON.stringify(act), JSON.stringify(evs), JSON.stringify(st)));
-  play(OLD, cfg, 1000 + g, (evs, st, act) => b.push(JSON.stringify(act), JSON.stringify(evs), JSON.stringify(st)));
+  // the new engine keeps per-player stats and the final worth list in the state (not in events): compare without them
+  const bare = (st) => JSON.stringify(Object.assign({}, st, { stats: undefined, over: st.over && Object.assign({}, st.over, { worth: undefined }) }));
+  const stA = play(NEW, cfg, 1000 + g, (evs, st, act) => a.push(JSON.stringify(act), JSON.stringify(evs), bare(st)));
+  play(OLD, cfg, 1000 + g, (evs, st, act) => b.push(JSON.stringify(act), JSON.stringify(evs), bare(st)));
   assert.strictEqual(a.length, b.length, `game ${g}: different number of steps`);
   for (let k = 0; k < a.length; k++) {
     if (a[k] !== b[k]) {
@@ -25,6 +27,11 @@ for (let g = 0; g < GAMES; g++) {
   }
   assert.ok(stA.over, `game ${g} did not finish`);
   assert.ok(stA.mode === undefined && !('energy' in stA.players[0]) && !('bounties' in stA), 'classic state has no duel fields');
+  // classic stats are kept in the state and add up
+  assert.strictEqual(stA.stats.length, n);
+  assert.deepStrictEqual(stA.over.worth.length, n);
+  const tin = stA.stats.reduce((x, y) => x + y.tollsIn, 0), tout = stA.stats.reduce((x, y) => x + y.tollsOut, 0);
+  assert.strictEqual(tin, tout, 'tolls in = tolls out');
   events += a.length;
 }
 

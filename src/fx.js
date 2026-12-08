@@ -58,10 +58,36 @@ window.FX = (() => {
   const disp = (text, fam) => (covered(fam || 'ZB Sign', text) ? '' : ' fx-plain');
 
   // where to aim: an Element (its centre), {x, y}, or the middle of the screen
+  // Accepted: an Element, {x, y}, or {left, top, width, height} (a DOMRect). For an Element, in order:
+  //  1. the centre of its border box (getBoundingClientRect, so 3D transforms on the board are included);
+  //  2. if it is 0×0 (e.g. the board's .tok anchors), the centre of the union of its visible descendants (the piece);
+  //  3. if it has none but is rendered (getClientRects non-empty), its own point;
+  //  4. otherwise (display:none / detached) the centre of the nearest ancestor with a size;
+  //  5. only then the middle of the screen.
+  const centre = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
   function pt(t) {
     try {
-      if (t && t.getBoundingClientRect) { const r = t.getBoundingClientRect(); if (r.width || r.height) return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+      if (t && t.getBoundingClientRect) {
+        const r = t.getBoundingClientRect();
+        if (r.width || r.height) return centre(r);
+        if (t.querySelectorAll) {
+          let u = null;
+          const kids = t.querySelectorAll('*');
+          for (let k = 0; k < kids.length && k < 80; k++) {
+            const q = kids[k].getBoundingClientRect();
+            if (!q.width || !q.height) continue;
+            u = u ? { left: Math.min(u.left, q.left), top: Math.min(u.top, q.top), right: Math.max(u.right, q.right), bottom: Math.max(u.bottom, q.bottom) } : { left: q.left, top: q.top, right: q.right, bottom: q.bottom };
+          }
+          if (u) return { x: (u.left + u.right) / 2, y: (u.top + u.bottom) / 2 };
+        }
+        if (t.isConnected && t.getClientRects && t.getClientRects().length) return { x: r.left, y: r.top };
+        for (let a = t.parentElement; a; a = a.parentElement) {
+          const q = a.getBoundingClientRect();
+          if (q.width && q.height) return centre(q);
+        }
+      }
       if (t && isFinite(t.x) && isFinite(t.y)) return { x: +t.x, y: +t.y };
+      if (t && isFinite(t.left) && isFinite(t.top)) return { x: +t.left + (+t.width || 0) / 2, y: +t.top + (+t.height || 0) / 2 };
     } catch (e) { /* fall through */ }
     return { x: innerWidth / 2, y: innerHeight * 0.42 };
   }
@@ -88,6 +114,16 @@ window.FX = (() => {
     layer.setAttribute('aria-hidden', 'true');
     document.body.appendChild(layer);
     return layer;
+  }
+  // the top layer: banners, toasts, versus and tally always draw above an open reward overlay (R27)
+  let top = null;
+  function LT() {
+    if (top && top.isConnected) return top;
+    top = document.createElement('div');
+    top.className = 'fx-layer fx-top';
+    top.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(top);
+    return top;
   }
   function h(cls, html, parent) {
     const el = document.createElement('div');
@@ -220,6 +256,7 @@ window.FX = (() => {
     dice(t) { for (let k = 0; k < 8; k++) noise(t + k * 0.045 + Math.random() * 0.02, 0.025, 0.25 * (1 - k * 0.08), 'bandpass', 2400 + Math.random() * 900, 0, 3); osc('sine', 210, 140, t + 0.36, 0.08, 0.2); },
     step(t) { osc('sine', 330, 210, t, 0.07, 0.16); },
     alarm(t) { osc('square', 880, 0, t, 0.09, 0.07, { lp: 3000 }); osc('square', 1175, 0, t + 0.11, 0.09, 0.06, { lp: 3000 }); },
+    heart(t) { osc('sine', 95, 48, t, 0.16, 0.55); osc('sine', 85, 45, t + 0.2, 0.14, 0.38); },
     bonus(t) { [1318, 1568, 1976, 2637].forEach((f, k) => osc('sine', f, 0, t + k * 0.05, 0.22, 0.12)); },
   };
   const recent = (n) => !!(ac && last[n] && ac.currentTime - last[n] < 0.35);
@@ -490,16 +527,29 @@ window.FX = (() => {
     o = o || {};
     const tone = TONES[o.tone] ? o.tone : 'gold';
     if (R()) {
-      const el = h('fx-banner fx-banner-r b-' + tone, `<div class="fx-bn-band"><div class="fx-bn-t${disp(text)}"><span class="fx-bn-s">${esc(text)}</span><span class="fx-bn-f">${esc(text)}</span></div>${o.sub ? `<div class="fx-bn-sub">${esc(o.sub)}</div>` : ''}</div>`);
+      const el = h('fx-banner fx-banner-r b-' + tone, null, LT());
+      el.innerHTML = `<div class="fx-bn-band"><div class="fx-bn-t${disp(text)}"><span class="fx-bn-s">${esc(text)}</span><span class="fx-bn-f">${esc(text)}</span></div>${o.sub ? `<div class="fx-bn-sub">${esc(o.sub)}</div>` : ''}</div>`;
       anim(el, [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1200 }).then(() => el.remove());
       return done();
     }
     if (bannerNow) bannerNow.cut();
-    const el = h('fx-banner b-' + tone);
-    el.innerHTML = '<div class="fx-bn-band"><i class="fx-bn-sheen"></i>' + '<i class="fx-streak"></i>'.repeat(6)
+    const el = h('fx-banner b-' + tone + (o.pulse ? ' fx-pulse' : ''), null, LT());
+    el.innerHTML = (o.pulse ? '<i class="fx-vig"></i>' : '') + '<div class="fx-bn-band"><i class="fx-bn-sheen"></i>' + '<i class="fx-streak"></i>'.repeat(6)
       + `<div class="fx-bn-t${disp(text, 'ZB Logo')}"><span class="fx-bn-s">${esc(text)}</span><span class="fx-bn-f">${esc(text)}</span></div>${o.sub ? `<div class="fx-bn-sub${disp(o.sub)}">${esc(o.sub)}</div>` : ''}</div>`;
-    const band = el.firstChild, t = band.querySelector('.fx-bn-t'), sub = band.querySelector('.fx-bn-sub');
-    const hold = o.ms ? D(o.ms) : D(1100), inMs = D(380), outMs = D(320);
+    const band = el.querySelector('.fx-bn-band'), t = band.querySelector('.fx-bn-t'), sub = band.querySelector('.fx-bn-sub');
+    // `ms` is the whole time on screen (in + hold + out), so a caller that waits `ms` sees it gone
+    const inMs = D(340), outMs = D(280), total = D(o.ms > 0 ? o.ms : o.pulse ? 1900 : 1500);
+    const hold = Math.max(D(160), total - inMs - outMs - D(60));
+    if (o.pulse) {
+      // heartbeat: lub-dub on the band, a red vignette breathing at the edges, a low thump each beat
+      const beat = D(760), beats = Math.max(1, Math.floor(hold / beat));
+      setTimeout(() => {
+        anim(t, [{ transform: 'scale(1)' }, { transform: 'scale(1.09)', offset: 0.12 }, { transform: 'scale(1)', offset: 0.26 }, { transform: 'scale(1.05)', offset: 0.38 }, { transform: 'scale(1)', offset: 0.55 }, { transform: 'scale(1)' }], { duration: beat, iterations: beats, composite: 'add', fill: 'none' });
+        anim(el.querySelector('.fx-vig'), [{ opacity: 0.35 }, { opacity: 1, offset: 0.12 }, { opacity: 0.5, offset: 0.26 }, { opacity: 0.85, offset: 0.38 }, { opacity: 0.35 }], { duration: beat, iterations: beats, fill: 'none' });
+        for (let k = 0; k < beats; k++) setTimeout(() => sfx('heart'), k * beat);
+      }, inMs);
+      anim(el.querySelector('.fx-vig'), [{ opacity: 0 }, { opacity: 0.35 }], { duration: inMs });
+    }
     let cut = false, cutter = null;
     const me = { cut() { cut = true; if (cutter) cutter(); } };
     bannerNow = me;
@@ -521,6 +571,8 @@ window.FX = (() => {
         if (gone) return; gone = true;
         if (bannerNow === me) bannerNow = null;
         anim(t, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'translateX(40px) scale(1.15)', opacity: 0 }], { duration: outMs, easing: ease.in });
+        const v = el.querySelector('.fx-vig');
+        if (v) anim(v, [{ opacity: 0.35 }, { opacity: 0 }], { duration: outMs + D(60) });
         anim(band, [{ transform: 'skewY(-4deg) scale(1)', opacity: 1 }, { transform: 'skewY(-4deg) scaleY(0) scaleX(1.1)', opacity: 0 }], { duration: outMs, delay: D(60), easing: ease.in })
           .then(() => { el.remove(); res(); });
       };
@@ -822,10 +874,144 @@ window.FX = (() => {
     });
     anim(rib, [{ opacity: 1 }, { transform: 'translateY(-30px)', opacity: 0 }], { duration: D(300), easing: ease.in });
     if (ttl) anim(ttl, [{ opacity: 1 }, { opacity: 0 }], { duration: D(200) });
+    // the backdrop clears while the prizes are in the air, so nothing empty lingers (R34)
+    box.style.pointerEvents = 'none';
+    const flyEnd = D((its.length - 1) * 90 + 100 + 560);
+    anim(dim, [{ opacity: 1 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: flyEnd, easing: 'ease-in' });
+    anim(rays, [{ opacity: 1 }, { opacity: 0 }], { duration: Math.max(D(260), flyEnd * 0.6), composite: 'replace' });
     await Promise.all(flights);
-    await Promise.all([anim(dim, [{ opacity: 1 }, { opacity: 0 }], { duration: D(260) }), anim(rays, [{ opacity: 1 }, { opacity: 0 }], { duration: D(260), composite: 'replace' })]);
     box.remove();
     try { if (prevFocus && prevFocus.focus && prevFocus.isConnected) prevFocus.focus({ preventScroll: true }); } catch (e) { /* ok */ }
+  }
+
+
+  /* ------------------------------------------------------------------ toast: someone else's reward, non-modal */
+  const toastQ = [];
+  let toastLive = 0;
+  function toastBox() {
+    let b = LT().querySelector('.fx-toasts');
+    if (!b) { b = document.createElement('div'); b.className = 'fx-toasts'; LT().appendChild(b); }
+    return b;
+  }
+  function toast(o) {
+    o = o || {};
+    if (R()) { showToast(o).catch(() => {}); return done(); }
+    return new Promise((res) => { toastQ.push([o, res]); pumpToasts(); });
+  }
+  function pumpToasts() {
+    while (toastLive < 2 && toastQ.length) {
+      const [o, res] = toastQ.shift();
+      toastLive++;
+      showToast(o).catch(() => {}).then(() => { toastLive--; res(); pumpToasts(); });
+    }
+  }
+  function miniItem(it) {
+    const k = it.kind || 'cash';
+    const ic = k === 'html' ? (it.html || '') : (ICON[k] || ICON.cash);
+    let val = it.label || '';
+    if (it.amount != null && it.amount !== '') val = k === 'cash' ? money(+it.amount) : (k === 'energy' ? '+' : '×') + (+it.amount | 0);
+    return `<span class="fx-ti k-${esc(k)}"><i>${ic}</i>${val ? `<b>${esc(val)}</b>` : ''}</span>`;
+  }
+  async function showToast(o) {
+    const who = o.who || {}, name = typeof who === 'string' ? who : who.name || '';
+    const color = (typeof who === 'object' && who.color) || 'var(--yellow)';
+    const tone = TONES[o.tone] ? o.tone : 'gold';
+    const items = Array.isArray(o.items) ? o.items.slice(0, 4) : [];
+    const el = document.createElement('div');
+    el.className = 'fx-toast b-' + tone;
+    el.style.setProperty('--wc', color);
+    el.innerHTML = (name ? `<span class="fx-tw"><i></i><b class="${disp(name)}">${esc(name)}</b></span>` : '')
+      + `<span class="fx-tt${disp(o.title || '')}">${esc(o.title || '')}</span>`
+      + (items.length ? `<span class="fx-tis">${items.map(miniItem).join('')}</span>` : '');
+    toastBox().appendChild(el);
+    if (R()) {
+      await anim(el, [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration: 1400 });
+      el.remove();
+      return;
+    }
+    const inMs = D(260), hold = D(860), outMs = D(240);
+    sfx('pop');
+    await anim(el, [{ transform: 'translateY(-130%) scale(.9)', opacity: 0 }, { transform: 'translateY(6%) scale(1.02)', opacity: 1, offset: 0.7 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: inMs, easing: ease.out });
+    el.querySelectorAll('.fx-ti').forEach((n, k) => anim(n, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1.2)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: D(260), delay: D(k * 70), easing: ease.out, fill: 'backwards' }));
+    if (items.some((it) => (it.kind || 'cash') === 'cash')) setTimeout(() => sfx('coin', 6), D(80));
+    await wait(hold);
+    await anim(el, [{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-60%) scale(.96)', opacity: 0 }], { duration: outMs, easing: ease.in });
+    el.remove();
+  }
+
+  /* ------------------------------------------------------------------ versus: the duel opens with a face-off */
+  function badgeHTML(side) {
+    side = side || {};
+    return `<div class="fx-vb" style="--vc:${esc(side.color || 'var(--yellow)')}"><div class="fx-vb-c">${side.html || ''}</div><b class="${disp(side.name || '')}">${esc(side.name || '')}</b></div>`;
+  }
+  function versus(o) {
+    o = o || {};
+    const el = h('fx-vs', null, LT());
+    el.innerHTML = `<i class="fx-vs-p l" style="--vc:${esc((o.left || {}).color || 'var(--p0)')}"></i><i class="fx-vs-p r" style="--vc:${esc((o.right || {}).color || 'var(--p1)')}"></i>`
+      + '<i class="fx-streak"></i>'.repeat(6)
+      + `<div class="fx-vs-row"><div class="fx-vs-side l">${badgeHTML(o.left)}</div><div class="fx-vs-x"><span class="fx-bn-s">VS</span><span class="fx-bn-f">VS</span></div><div class="fx-vs-side r">${badgeHTML(o.right)}</div></div>`
+      + (o.sub ? `<div class="fx-vs-sub${disp(o.sub)}">${esc(o.sub)}</div>` : '');
+    const q = (c) => el.querySelector(c);
+    if (R()) { anim(el, [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration: 1400 }).then(() => el.remove()); return done(); }
+    const total = D(1800);
+    sfx('whoosh');
+    anim(q('.fx-vs-p.l'), [{ transform: 'translateX(-105%) skewX(-12deg)' }, { transform: 'translateX(0) skewX(-12deg)', offset: 0.18, easing: 'ease-in-out' }, { transform: 'translateX(0) skewX(-12deg)', offset: 0.84, easing: ease.in }, { transform: 'translateX(-105%) skewX(-12deg)' }], { duration: total, easing: 'linear' });
+    anim(q('.fx-vs-p.r'), [{ transform: 'translateX(105%) skewX(-12deg)' }, { transform: 'translateX(0) skewX(-12deg)', offset: 0.18, easing: 'ease-in-out' }, { transform: 'translateX(0) skewX(-12deg)', offset: 0.84, easing: ease.in }, { transform: 'translateX(105%) skewX(-12deg)' }], { duration: total, easing: 'linear' });
+    const sideIn = (sel, dir) => anim(q(sel), [{ transform: `translateX(${dir * 70}vw) scale(.8)`, opacity: 0 }, { transform: `translateX(${dir * 70}vw) scale(.8)`, opacity: 0, offset: 0.08, easing: 'cubic-bezier(.2,.9,.3,1.15)' }, { transform: `translateX(${-dir * 3}vw) scale(1.06)`, opacity: 1, offset: 0.28, easing: 'ease-out' }, { transform: 'translateX(0) scale(1)', opacity: 1, offset: 0.36 }, { transform: 'translateX(0) scale(1)', opacity: 1, offset: 0.84, easing: ease.in }, { transform: `translateX(${dir * 70}vw) scale(.9)`, opacity: 0 }], { duration: total, easing: 'linear' });
+    sideIn('.fx-vs-side.l', -1); sideIn('.fx-vs-side.r', 1);
+    anim(q('.fx-vs-x'), [{ transform: 'scale(4) rotate(-20deg)', opacity: 0 }, { transform: 'scale(4) rotate(-20deg)', opacity: 0, offset: 0.3, easing: 'cubic-bezier(.5,0,.9,.5)' }, { transform: 'scale(.85) rotate(-6deg)', opacity: 1, offset: 0.4, easing: 'ease-out' }, { transform: 'scale(1.08) rotate(-9deg)', offset: 0.46 }, { transform: 'scale(1) rotate(-8deg)', opacity: 1, offset: 0.52 }, { transform: 'scale(1) rotate(-8deg)', opacity: 1, offset: 0.84 }, { transform: 'scale(1.6) rotate(-8deg)', opacity: 0 }], { duration: total, easing: 'linear' });
+    if (o.sub) anim(q('.fx-vs-sub'), [{ transform: 'translateY(16px)', opacity: 0 }, { transform: 'translateY(16px)', opacity: 0, offset: 0.45 }, { transform: 'translateY(0)', opacity: 1, offset: 0.58, easing: 'ease-out' }, { opacity: 1, offset: 0.84 }, { opacity: 0 }], { duration: total, easing: 'linear' });
+    el.querySelectorAll('.fx-streak').forEach((st, k) => {
+      const w = rnd(80, 220); st.style.top = rnd(25, 75) + '%'; st.style.width = w + 'px';
+      anim(st, [{ transform: `translateX(-${w + 40}px)`, opacity: 0 }, { opacity: 0.9, offset: 0.2 }, { transform: `translateX(${innerWidth + 40}px)`, opacity: 0 }], { duration: D(rnd(380, 560)), delay: total * 0.4 + D(k * 50), easing: 'cubic-bezier(.3,.1,.5,1)', fill: 'none' });
+    });
+    setTimeout(() => {
+      sfx('boom'); shake(2);
+      const c = q('.fx-vs-x').getBoundingClientRect();
+      sparkles(c.left + c.width / 2, c.top + c.height / 2, 14, Math.min(innerWidth * 0.3, 160), ['#fff6c2', '#ffffff', '#ffc928']);
+    }, total * 0.4);
+    return wait(total).then(() => el.remove());
+  }
+
+  /* ------------------------------------------------------------------ tally: the end-of-game settle */
+  function tally(o) {
+    o = o || {};
+    const L0 = o.left || {}, R0 = o.right || {};
+    const a = +L0.amount || 0, b = +R0.amount || 0;
+    const margin = o.margin != null ? Math.abs(+o.margin || 0) : Math.abs(a - b);
+    const winSide = a === b ? '' : a > b ? 'l' : 'r';
+    const big = Math.max(Math.abs(a), Math.abs(b));
+    const word = o.stamp || (a === b ? '平局' : margin < Math.max(300, big * 0.08) ? '险胜' : '大胜');
+    const stampText = a === b && !o.stamp ? word : `${word} ${money(margin)}`;
+    const col = (side, cls) => `<div class="fx-tc ${cls}${winSide === cls ? ' win' : ''}" style="--vc:${esc(side.color || 'var(--yellow)')}"><span class="fx-tc-n"><i></i><b class="${disp(side.name || '')}">${esc(side.name || '')}</b></span><b class="fx-tc-v">$0</b></div>`;
+    const el = h('fx-tally', null, LT());
+    el.innerHTML = '<i class="fx-dim"></i><div class="fx-tl-card">'
+      + `<div class="fx-tl-t${disp(o.title || '终局结算')}">${esc(o.title || '终局结算')}</div>`
+      + `<div class="fx-tl-row">${col(L0, 'l')}<i class="fx-tl-sep"></i>${col(R0, 'r')}</div>`
+      + `<div class="fx-stamp${disp(word)}">${esc(stampText)}</div></div>`;
+    const q = (c) => el.querySelector(c);
+    const vl = q('.fx-tc.l .fx-tc-v'), vr = q('.fx-tc.r .fx-tc-v');
+    if (R()) {
+      vl.textContent = money(a); vr.textContent = money(b);
+      anim(el, [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.9 }, { opacity: 0 }], { duration: 1600 }).then(() => el.remove());
+      return done();
+    }
+    const total = D(1600);
+    anim(q('.fx-dim'), [{ opacity: 0 }, { opacity: 0.8, offset: 0.12 }, { opacity: 0.8, offset: 0.86 }, { opacity: 0 }], { duration: total, easing: 'linear' });
+    anim(q('.fx-tl-card'), [{ transform: 'translateY(30px) scale(.85)', opacity: 0, easing: ease.out }, { transform: 'translateY(0) scale(1)', opacity: 1, offset: 0.15 }, { transform: 'translateY(0) scale(1)', opacity: 1, offset: 0.86, easing: ease.in }, { transform: 'translateY(-20px) scale(.96)', opacity: 0 }], { duration: total, easing: 'linear' });
+    setTimeout(() => {
+      // both worths roll up together, coins ticking higher as they climb
+      countTo(vl, 0, a, { ms: 620 }); countTo(vr, 0, b, { ms: 620 });
+      let k = 0; const tk = setInterval(() => { sfx('coin', k++); if (k > 8) clearInterval(tk); }, D(70));
+    }, total * 0.12);
+    setTimeout(() => {
+      const w = winSide && q('.fx-tc.' + winSide);
+      if (w) { anim(w, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)', offset: 0.4 }, { transform: 'scale(1.06)' }], { duration: D(300), easing: ease.out }); }
+      anim(q('.fx-stamp'), [{ transform: 'rotate(-12deg) scale(3)', opacity: 0 }, { transform: 'rotate(-12deg) scale(.88)', opacity: 1, offset: 0.55, easing: 'ease-out' }, { transform: 'rotate(-12deg) scale(1.06)', offset: 0.78 }, { transform: 'rotate(-12deg) scale(1)', opacity: 1 }], { duration: D(320), easing: 'cubic-bezier(.5,0,.9,.5)' });
+      setTimeout(() => { sfx('boom'); shake(1); }, D(170));
+      if (w) { const r = w.getBoundingClientRect(); setTimeout(() => sparkles(r.left + r.width / 2, r.top + r.height / 2, 12, r.width * 0.7, ['#fff6c2', '#ffffff', '#ffc928']), D(180)); }
+    }, total * 0.55);
+    return wait(total).then(() => el.remove());
   }
 
   /* ------------------------------------------------------------------ countdown ring around a button */
@@ -903,6 +1089,9 @@ window.FX = (() => {
     banner: guard(banner),
     cardReveal: guard(cardReveal),
     shieldReveal: guard(shieldReveal),
+    toast: guard(toast),
+    versus: guard(versus),
+    tally: guard(tally),
     impact: guard(impact),
     fireworks: guard(fireworks),
     shake: guard(shake),
@@ -957,6 +1146,17 @@ window.FX = (() => {
         ['AI auto 1.8s', () => api.reward({ ribbon: '悬赏完成', title: '电脑 · 经过起点', items: [{ kind: 'cash', amount: 120, label: '奖金' }, { kind: 'energy', amount: 1 }], auto: 1800, to: chip(1) })],
         ['card item', () => api.reward({ ribbon: '新卡片', items: [{ kind: 'card', label: '免费升级' }], button: '好的', to: chip(0) })],
       ]],
+      ['round 2', [
+        ['toast AI', () => api.toast({ title: '完成悬赏 · 收一次过路费', items: [{ kind: 'cash', amount: 150 }, { kind: 'energy', amount: 2 }], who: { name: '小蓝', color: 'var(--p1)' } })],
+        ['toast ×3', () => { api.toast({ title: '领走旅行基金', items: [{ kind: 'cash', amount: 1250 }], who: { name: '电脑', color: 'var(--p1)' }, tone: 'gold' }); api.toast({ title: '新防护罩', items: [{ kind: 'shield', amount: 1 }], who: { name: '小绿', color: 'var(--p2)' }, tone: 'blue' }); return api.toast({ title: '能量 +3', items: [{ kind: 'energy', amount: 3 }], who: { name: '小红', color: 'var(--p0)' } }); }],
+        ['versus', () => api.versus({ left: { name: '小红', color: 'var(--p0)', html: (document.querySelector('.chip .badge') || {}).outerHTML || '' }, right: { name: '电脑', color: 'var(--p1)', html: (document.querySelectorAll('.chip .badge')[1] || {}).outerHTML || '' }, sub: '30 回合 · 约 20 分钟' })],
+        ['tally close', () => api.tally({ left: { name: '小红', color: 'var(--p0)', amount: 8460 }, right: { name: '电脑', color: 'var(--p1)', amount: 8400 }, margin: 60 })],
+        ['tally big', () => api.tally({ left: { name: '小红', color: 'var(--p0)', amount: 3120 }, right: { name: '电脑', color: 'var(--p1)', amount: 11440 }, margin: 8320, title: '30 回合结束' })],
+        ['最后一掷! pulse', () => api.banner('最后一掷!', { tone: 'red', pulse: true, sub: '这是你的最后一次机会' })],
+        ['赛点! pulse', () => api.banner('赛点!', { tone: 'purple', pulse: true, sub: '再拿下旧金山就垄断获胜', ms: 2200 })],
+        ['banner over reward', () => { api.reward({ ribbon: '悬赏完成', items: [{ kind: 'cash', amount: 120 }], auto: 1500, to: chip(1) }); setTimeout(() => api.banner('决胜时刻', { tone: 'red', sub: '最后 3 回合' }), 900); }],
+        ['tok anchor', () => { const t = document.querySelector('.tok'); return Promise.all([api.bigNumber(-50, { at: t, label: '过路费' }), api.cashBurst(t, chip(1), { tone: 'loss', amount: 50 })]); }],
+      ]],
       ['banner', [
         ['x3 倍率! gold', () => api.banner('x3 倍率!', { tone: 'gold', sub: '这一步的收支都翻三倍' })],
         ['对子! blue', () => api.banner('对子!', { tone: 'blue', sub: '再掷一次' })],
@@ -978,7 +1178,7 @@ window.FX = (() => {
         ['flash', () => api.flash('#fff')], ['pulse chip0', () => api.pulse(chip(0))],
         ['ring 8s', () => { if (ringH) ringH.stop(); ringH = api.ring(goBtn(), 8000); setTimeout(() => ringH && ringH.stop(), 8600); }],
       ]],
-      ['sfx', ['coin', 'coins', 'cash', 'whoosh', 'pop', 'tick', 'win', 'lose', 'fanfare', 'boom', 'shield', 'card', 'dice', 'step', 'alarm', 'bonus'].map((n) => [n, () => api.sfx(n)])],
+      ['sfx', ['coin', 'coins', 'cash', 'whoosh', 'pop', 'tick', 'win', 'lose', 'fanfare', 'boom', 'shield', 'card', 'dice', 'step', 'alarm', 'bonus', 'heart'].map((n) => [n, () => api.sfx(n)])],
     ];
     const t = document.createElement('div');
     t.className = 'fx-demo-t';
