@@ -1496,7 +1496,7 @@
         const t = document.createElement('span');
         t.className = 'fct';
         t.textContent = (v < 0 ? '−' : '+') + money(Math.abs(v)) + (x.react ? ' ⚡' : '');
-        if (x.react) t.title = '对手可能加价 ×1.5';
+        if (x.react) t.title = x.reactByMult && x.reactByMult[m] != null ? `对手加价时 ${money(x.reactByMult[m])}` : '对手可能加价 ×1.5';
         c.appendChild(t);
       }
     });
@@ -1515,7 +1515,11 @@
     const ws = f.stops.find((x) => x.i === b.worstI);
     const k = (ZB.DUEL && ZB.DUEL.reactFactor) || 1.5;
     const rw = b.worstReact != null ? b.worstReact : ws && ws.react ? Math.round(b.worst * k / 5) * 5 : null;
-    const worst = b.worst < 0 ? `最坏 <b>−${money(-b.worst)}</b>（${kindName(b.worstI)}${view && view.level[b.worstI] >= 3 ? '地标' : ''}${rw != null && rw < b.worst ? `，被加价 −${money(-rw)}` : ''}）` : '最坏 不亏';
+    const rwI = b.worstReactI != null ? b.worstReactI : b.worstI;
+    const lm = view && view.level[b.worstI] >= 3 ? '地标' : '';
+    const reactNote = rw != null && rw < b.worst ? (rwI === b.worstI ? `，被加价 −${money(-rw)}` : '') : '';
+    const reactElse = rw != null && rw < b.worst && rwI !== b.worstI ? ` · 被加价最坏 <b>−${money(-rw)}</b>（${kindName(rwI)}）` : '';
+    const worst = b.worst < 0 ? `最坏 <b>−${money(-b.worst)}</b>（${kindName(b.worstI)}${lm}${reactNote}）${reactElse}` : '最坏 不亏';
     return `x${m}：${best} · ${worst} · 安全 <b>${Math.round(b.safe * 100)}%</b>`;
   }
   function signForecast(p, m, f, again, aiNote) {
