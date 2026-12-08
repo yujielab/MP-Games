@@ -49,10 +49,12 @@
   let duelView = false, shownRound = 0, comeback = [false, false];
   const cameBack = (s, p) => { const a = worthOf(s, p), b = worthOf(s, 1 - p); return a < b; }; // the board is dressed for a duel (in a duel game, or the lobby has duel picked)
   let stats = null;     // what happened this game, for the victory screen
-  const pause = (ms) => raw(fast ? ms * 0.35 : ms);
+  // an online guest with more moves already waiting replays quicker until it has caught up
+  const behind = () => net.on && net.queue.length > 0;
+  const pause = (ms) => raw(fast || behind() ? ms * 0.35 : ms);
   const isDuel = () => !!(st && st.mode === 'duel');
   // an effect may run long; the game only waits for it so long
-  const upTo = (pr, ms) => Promise.race([Promise.resolve(pr).catch(() => {}), raw(fast ? ms * 0.5 : ms)]);
+  const upTo = (pr, ms) => Promise.race([Promise.resolve(pr).catch(() => {}), raw(fast || behind() ? ms * 0.5 : ms)]);
   // FX is another layer: any call to it must never stop the game
   const fx = (name, ...args) => { try { const f = window.FX && FX[name]; return f ? f.apply(FX, args) : undefined; } catch (err) { return undefined; } };
   const SVG = {
