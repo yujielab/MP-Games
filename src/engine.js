@@ -33,29 +33,33 @@ const ZB = (() => {
     comebackFrom: 0.25,            // comeback only from round ceil(this × rounds)
     comebackGap: 600,              // ... and only when the worth gap is at least this
     startCash: 1500,
-    seatBonus: 100,
+    seatBonus: 250,                // seat 1 starts with this much more (moving second)
     energy0: 5,                    // ⚡ at the start
     energyTurn: 2,                 // ⚡ at the start of each own turn
     energyMax: 12,
     multCost: { 1: 0, 2: 1, 3: 4, 5: 7 },  // x2 tuned from 2⚡ to 1⚡ so it is the cheap, safe bet and x3 the bold one
     mults: [1, 2, 3],
     multsFinal: [1, 2, 3, 5],
-    potUp: 20,                     // trip fund growth at the start of every turn
+    potUp: 10,                     // trip fund growth at the start of every turn
     buyout: 1.5,                   // buyout cost = this × invested value (tuned from 2: see notes)
     raidMiss: 150,                 // a raid with nothing to hit pays this (×multiplier)
     shieldMax: 3,
     comeback: 0.8,                 // worth below this share of the opponent's → comeback
     comebackEnergy: 2,
-    comebackLapMin: 300,
-    comebackLapPerRound: 12,       // comeback lap bonus = max(min, this × rounds to $50): 300 / 300 / 350 at 20 / 25 / 30;
-                                   // it is multiplied, so a trailing player can swing for a big lap
+    comebackLapBase: 400,
+    comebackLapPerRound: 20,       // comeback lap bonus = base + this × rounds: 800 / 1000 / 1200 at 20 / 30 / 40 rounds
+                                   // (added unmultiplied; only from round ceil(comebackFrom × rounds) with a real gap)
     finalShare: 0.15,              // final phase = this share of the rounds (3 at 20, 4 at 25, 5 at 30; at least 3)
-    finalToll: 2,
+    finalToll: 1.5,                // final phase tolls × this (2 with 加价 on top bankrupted too many)
     finalLap: 2,
     monopoly: 3,                   // complete regions needed for an instant win
     bountyTtl: 6,                  // rounds a bounty stays on the board unclaimed before it is replaced
     bountyMult: true,              // bounty cash claimed by the mover is multiplied by the move's multiplier
-    tollFactor: 1,                 // duel tolls and park fees = classic × this (1.25 suited 15 rounds; longer games snowball)
+    lap: 100,                      // duel lap pay (classic: RULES.lap 150)
+    bountyCash: 0.4,               // bounty cash prizes × this (the table in BOUNTIES is the classic-size prize)
+    rate: [0.6, 1.1, 1.6, 2.0],    // duel toll share of price by level (classic RULES.rate is 0.15/0.75/1.8/3.5): flatter,
+                                   // so money flows between the players often and a landmark is no instant knockout
+    tollFactor: 0.7,               // duel tolls and park fees × this
   };
 
   // Bounties: need = progress to claim; prize = { cash, energy, shield }. x is the UI text.
@@ -267,7 +271,7 @@ const ZB = (() => {
       st.mode = 'duel';
       st.rounds = cfg.rounds || DUEL.rounds;
       st.finalFrom = Math.max(1, st.rounds - finalRounds(st.rounds) + 1);
-      st.comebackLap = Math.max(DUEL.comebackLapMin, Math.round((DUEL.comebackLapPerRound * st.rounds) / 50) * 50);
+      st.comebackLap = Math.round((DUEL.comebackLapBase + DUEL.comebackLapPerRound * st.rounds) / 50) * 50;
       st.final = false;
       st.mult = 1;
       for (const p of players) { p.energy = DUEL.energy0; p.cb = false; p.prem = 0; }
@@ -290,7 +294,9 @@ const ZB = (() => {
       // never a bounty somebody already meets: it would be a free prize, not a race
       if (id === 'trio' && st.players.some((p) => hasPair(st, p.id))) continue;
       const B = BOUNTIES[id];
-      return { id, need: B.need, have: [0, 0], prize: Object.assign({}, B.prize), ttl: DUEL.bountyTtl };
+      const prize = Object.assign({}, B.prize);
+      if (prize.cash) prize.cash = Math.round((prize.cash * DUEL.bountyCash) / 10) * 10;
+      return { id, need: B.need, have: [0, 0], prize, ttl: DUEL.bountyTtl };
     }
     throw new Error('bounty deck');
   }
@@ -317,7 +323,8 @@ const ZB = (() => {
   const regionSize = (g) => SPACES.filter((s) => s.t === 'city' && s.g === g).length;
   // Pass the state (or a snapshot) as the 4th argument to get duel tolls.
   const tollF = (st) => (st && st.mode === 'duel' ? DUEL.tollFactor : 1);
-  const cityToll = (price, lv, k, st) => round5(price * RULES.rate[lv] * (1 + RULES.regionStep * (Math.max(1, k) - 1)) * tollF(st));
+  const rateOf = (st) => (st && st.mode === 'duel' && DUEL.rate ? DUEL.rate : RULES.rate);
+  const cityToll = (price, lv, k, st) => round5(price * rateOf(st)[lv] * (1 + RULES.regionStep * (Math.max(1, k) - 1)) * tollF(st));
   const parkFee = (n, st) => round5(RULES.park[n - 1] * tollF(st));
   // Prices and upgrade costs; pass the state (or a snapshot) to get duel prices.
   const r10 = (x) => Math.round(x / 10) * 10;
@@ -645,11 +652,12 @@ const ZB = (() => {
   // a playing card's value, 1 (ace) to 13 (king)
   const card = () => 1 + Math.floor(rnd() * 13);
 
+  const finalTollOf = (amt) => round5(amt * DUEL.finalToll);
   // Duel: final ×2 on tolls and the move's multiplier, once per charge (a charge is retried after selling).
   function scaleCharge(st, op) {
     if (op.mx) return;
     op.mx = true;
-    if (op.why === 'toll' && st.final) { op.amt *= DUEL.finalToll; op.x = DUEL.finalToll; }
+    if (op.why === 'toll' && st.final) { op.amt = finalTollOf(op.amt); op.x = DUEL.finalToll; }
     const m = st.mult > 1 && (op.p === st.cur || op.to === st.cur) ? st.mult : 1;
     if (m > 1) { op.amt *= m; op.m = m; }
   }
@@ -704,7 +712,7 @@ const ZB = (() => {
       }
       emit('move', { p: p.id, from, to: p.pos, path });
       if (lap) {
-        const d = { p: p.id, amt: RULES.lap };
+        const d = { p: p.id, amt: duel(st) ? DUEL.lap : RULES.lap };
         if (duel(st)) {
           if (st.final) { d.amt *= DUEL.finalLap; d.x = DUEL.finalLap; }
           const m = multFor(st, p.id);
@@ -1079,7 +1087,13 @@ const ZB = (() => {
     for (let i = 0; i < N; i++) if (st.owner[i] >= 0 && st.owner[i] !== pid) m = Math.max(m, toll(st, i));
     return m;
   }
-  const reserve = (st, p) => Math.round(Math.max(80, Math.min(500, danger(st, p.id))) * p.risk * (st.mode === 'duel' ? AI_DUEL.reserve : 1));
+  const reserve = (st, p) => {
+    if (st.mode !== 'duel') return Math.round(Math.max(80, Math.min(500, danger(st, p.id))) * p.risk);
+    // duel: the worst single toll we could meet soon, final phase and 加价 included (the opponent's tolls are typical, not certain)
+    const fin = st.round + 2 >= st.finalFrom ? DUEL.finalToll : 1;
+    const d = danger(st, p.id) * fin * (oppOf(st, p.id).energy >= DUEL.reactCost ? DUEL.reactFactor : 1);
+    return Math.round(Math.max(80, Math.min(AI_DUEL.reserveCap, d * AI_DUEL.reserve)) * p.risk);
+  };
 
   // ---- read-only helpers for the UI (work on a state or a snapshot; no randomness)
   // A player as seen in a state or a snapshot.
@@ -1109,7 +1123,7 @@ const ZB = (() => {
         else if (o === pid) kind = 'own';
         else {
           kind = 'toll';
-          if (!p.shield) mp -= toll(s, to) * (fin ? DUEL.finalToll : 1);
+          if (!p.shield) mp -= fin ? finalTollOf(toll(s, to)) : toll(s, to);
           react = isDuel && sp.t === 'city' && !p.shield && (s.players ? s.players[o].energy : s.energy[o]) >= DUEL.reactCost;
         }
       } else if (sp.t === 'chance' || sp.t === 'fate') kind = 'card';
@@ -1118,7 +1132,7 @@ const ZB = (() => {
       else if (sp.t === 'fly') kind = 'fly';
       else if (sp.t === 'pot') { kind = 'pot'; mp += s.pot; }
       else if (sp.t === 'snow') { kind = 'snow'; if (fin) fp -= DUEL.finalSnowFine; }
-      if (lap) { mp += RULES.lap * (fin ? DUEL.finalLap : 1); if (cb) fp += s.comebackLap; }
+      if (lap) { mp += (isDuel ? DUEL.lap : RULES.lap) * (fin ? DUEL.finalLap : 1); if (cb) fp += s.comebackLap; }
       const bc = isDuel ? bountyCash(s, p, sum, to, lap) : 0;
       mp += bc;
       if (kind !== 'toll' && kind !== 'pot') {
@@ -1170,7 +1184,7 @@ const ZB = (() => {
   // ---- duel AI
   const DICE = [0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1].map((k) => k / 36); // P(sum)
   const VISIT = 0.038;                // chance a given stop is landed on in one turn: 1/30 × ~1.14 rolls
-  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 4, raidFly: 4, reserve: 1, lastRoll: true, react: 1, raidMargin: 1.3 };
+  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 4, raidFly: 4, reserve: 1, reserveCap: 500, lastRoll: true, react: 1, raidMargin: 1.3 };
   const turnsLeft = (st) => Math.max(0, st.rounds - st.round) + 1; // own turns left, this one included
 
   // Cash the mover can expect from landing on i, before the multiplier, in relative terms:
@@ -1181,7 +1195,12 @@ const ZB = (() => {
       case 'city': case 'park': {
         const o = st.owner[i];
         let v = i === VEGAS ? AI_DUEL.vegas : 0;
-        if (o >= 0 && o !== p.id && !shield) v -= 2 * toll(st, i) * (st.final ? DUEL.finalToll : 1);
+        if (o >= 0 && o !== p.id && !shield) {
+          let t = st.final ? finalTollOf(toll(st, i)) : toll(st, i);
+          // an owner with the energy will likely 加价
+          if (s.t === 'city' && st.players[o].energy >= DUEL.reactCost) t = round5(t * DUEL.reactFactor);
+          v -= 2 * t;
+        }
         return v;
       }
       case 'chance': return AI_DUEL.chance;
@@ -1194,7 +1213,7 @@ const ZB = (() => {
   }
   // The multiplied part of a lap (the comeback part is added unmultiplied, see rollOutlook).
   function lapValue(st, p) {
-    return RULES.lap * (st.final ? DUEL.finalLap : 1);
+    return DUEL.lap * (st.final ? DUEL.finalLap : 1);
   }
   // The expected relative cash of this roll, and what the worst stop would cost at multiplier 1.
   // Bounty cash this roll would complete (only the cash part is multiplied).

@@ -6,15 +6,17 @@ No deviations from SPEC §3: every wait, action, event and snapshot field has th
 The items below are clarifications and **additive** extras.
 
 - **Duel numbers live in `ZB.DUEL`** (and bounty text/prizes in `ZB.BOUNTIES`). Read them; don't hard-code.
-  Tuned values that differ from the SPEC §2 starting points: **length 20 / 25 / 30 rounds, default 25**
-  (`ZB.DUEL.rounds`, `ZB.DUEL.roundOptions`; spec 12/15/20, changed on the orchestrator's pacing measurements),
-  **final phase = 15% of the rounds, at least 3** (3 / 4 / 5 rounds at 20 / 25 / 30; `st.finalFrom` and the
-  snapshot's `finalFrom` follow it; `ZB.finalRounds(rounds)`), comeback below **80%** of the opponent's worth
-  (spec 75%) with **+2⚡** (spec +1) and a lap bonus of **+$300 / $300 / $350** at 20 / 25 / 30 rounds
-  (spec +$50; the game's value is `st.comebackLap`, also in the snapshot), buyout factor **1.5×** (spec 2×),
-  x2 costs **1⚡** (spec 2⚡; x3 4⚡, x5 7⚡ unchanged), bounty `double` prize **2⚡ + a raid** (spec 3⚡),
-  `card` bounty needs 1 draw, bounties expire after **6** rounds. Duel tolls are back to classic values
-  (`DUEL.tollFactor` 1). Reasons are in "Tuning decisions" below.
+  Current duel numbers that differ from the SPEC §2 starting points (round 2, SPEC §8): **20 / 30 / 40 rounds,
+  default 30**; final phase **15% of the rounds, at least 3** (3 / 5 / 6; `st.finalFrom`, `ZB.finalRounds(r)`);
+  final tolls **×1.5** (spec ×2); comeback from round **ceil(0.25 × rounds)**, below **80%** of the opponent's
+  worth **and** at least **$600** behind, **+2⚡**, lap bonus **$400 + $20 × rounds** (800 / 1000 / 1200), added
+  **unmultiplied** (`st.comebackLap`, in the snapshot); duel lap pay **$100** (`DUEL.lap`; classic keeps $150);
+  duel toll table **`DUEL.rate` = [0.6, 1.1, 1.6, 2.0] × price × `DUEL.tollFactor` 0.7** (classic 0.15/0.75/1.8/3.5);
+  bounty cash **× 0.4** (`DUEL.bountyCash`; the real prize is in each bounty's `prize`, read it from the snapshot,
+  not from `ZB.BOUNTIES`); trip fund **+$10** per turn; seat 1 starts **+$250**; buyout **1.5×** invested;
+  x2 **1⚡** (x3 4⚡, x5 7⚡); `double` bounty **2⚡ + a raid**; `card` bounty needs 1 draw; bounties expire after
+  **6** rounds. `DUEL.buyFactor` / `DUEL.upFactor` exist (both 1 now): use `ZB.priceOf(i, s)` / `ZB.upCost(i, s)`.
+  Reasons are in "Tuning decisions" below.
 - **Duel tolls**: `ZB.toll(s, i)` already returns the duel toll when `s` is a duel state or snapshot (it has
   `mode:'duel'`). For toll tables use `ZB.cityToll(price, lv, k, s)` — the new optional 4th argument makes it a duel
   toll — and `ZB.parkFee(nParks, s)` for park fees (instead of `RULES.park[n-1]`). Classic calls are unchanged.
@@ -100,46 +102,48 @@ The simulation asserts on every event: cash ≥ 0 and integer, 0 ≤ energy ≤ 
 bounties, `mult` before every `dice`, every wait answered by `ZB.ai` and accepted by the engine, no engine loop,
 every game ends.
 
-## Final stats per length (3000 seeded AI-vs-AI duels each; after both review rounds)
+## Final stats per length (3000 seeded AI-vs-AI duels each; round 2)
 
-| stat | 20 rounds | 25 rounds (default) | 30 rounds | target |
+| stat | 20 rounds | 30 rounds (default) | 40 rounds | target |
 |---|---|---|---|---|
-| turns / rolls per game | 39.9 / 45.5 | 49.7 / 56.7 | 59.3 / 67.6 | |
-| final phase | rounds 18–20 | rounds 22–25 | rounds 26–30 | |
-| bankruptcies, all / excluding the last-round mover | 4.3 / 0.6% | 7.3 / 2.0% | 7.8 / 3.0% | ≤ 5% |
-| monopoly wins | 0.6% | 2.0% | 3.2% | |
-| seat 0 wins | 49.6% | 50.9% | 50.6% | ~50% |
-| player trailing at 60% of the game wins | **42.0%** | **40.4%** | **42.8%** | 35–40% |
-| games with a lead change in the final phase | **54.1%** | **50.5%** | **50.8%** | ≥ 45% |
-| close games (margin < 15% of total worth) | **54.5%** | **47.3%** | **43.5%** | ≥ 40% |
-| gap at mid-game → at the end (% of total worth) | 12.4 → 20.8 | 12.8 → 24.8 | 12.8 → 27.1 | no snowball |
-| lead changes per game | 6.5 | 7.2 | 8.0 | |
-| bounties per turn | 0.48 | 0.48 | 0.48 | ≈ 0.45 / turn |
-| multiplier use x1 / x2 / x3 / x5 | 46 / 13 / 38 / 3% | 52 / 12 / 34 / 2% | 57 / 11 / 31 / 2% | |
-| raids per game (+ blocked) | **2.73** (+0.33) | **3.47** (+0.41) | **4.21** (+0.48) | ≥ 1.5 |
-| buyouts per game (offers) | **3.41** (4.9) | **5.27** (6.3) | **6.82** (7.5) | ≥ 1.5 |
-| tolls blocked by a shield per game | 1.50 | 2.08 | 2.62 | |
-| comeback turns per game | 9.9 | 12.3 | 14.7 | |
-| single cash moments ≥ $500 per game | 5.7 | 7.6 | 10.4 | |
-| median biggest toll in a game | $1,000 | $1,470 | $1,960 | |
-| trip fund wins per game | 1.6 | 2.0 | 2.3 | |
-| bank income / tolls per game | $14.8k / $2.8k | $17.2k / $4.7k | $20.3k / $7.3k | |
+| turns / rolls per game | 39.9 / 45.8 | 59.5 / 68.3 | 78.7 / 90.2 | |
+| final phase | rounds 18–20 | rounds 26–30 | rounds 35–40 | |
+| bankruptcies, all / excluding the last-round mover | 4.6 / 0.9% | 5.3 / 1.9% | 3.8 / 1.9% | ≤ 5% excl. last-roll swings |
+| monopoly wins | 0.2% | 1.3% | 2.6% | |
+| seat 0 wins | 50.0% | 51.5% | 52.6% | ~50% |
+| player trailing at 60% of the game wins | **40.3%** | **39.6%** | **38.6%** | 35–42% |
+| games with a lead change in the final phase | **47.3%** | **49.7%** | **51.5%** | ≥ 45% |
+| close games (margin < 15% of total worth) | **48.6%** | **47.1%** | **47.4%** | ≥ 40% |
+| gap at mid-game → at the end (% of total worth) | 13.6 → 22.8 | 14.3 → 24.8 | 14.2 → 24.6 | no snowball |
+| **income from the opponent** (tolls + buyouts) | **30.7%** | **36.9%** | **40.6%** | ≥ 40% |
+| buy / upgrade offers the AI declines | 5.5% | 6.2% | 5.9% | "sometimes" |
+| 加价 per game | 5.3 | 9.7 | 14.6 | |
+| bounties per turn | 0.44 | 0.43 | 0.42 | ≈ 0.45 |
+| multiplier use x1 / x2 / x3 / x5 | 65 / 11 / 22 / 3% | 71 / 9 / 18 / 2% | 75 / 8 / 16 / 2% | |
+| raids per game (+ blocked) | **2.75** (+0.34) | **4.26** (+0.51) | **5.64** (+0.66) | ≥ 1.5 |
+| buyouts per game | **3.05** | **4.81** | **6.16** | ≥ 1.5 |
+| tolls blocked by a shield per game | 1.46 | 2.49 | 3.45 | |
+| lead changes per game | 5.2 | 6.6 | 8.1 | |
+| comeback turns per game | 7.1 | 11.0 | 14.5 | |
+| single cash moments ≥ $500 per game | 4.3 | 7.5 | 11.2 | |
+| median biggest toll in a game | $625 | $930 | $1,105 | |
+| bank income / tolls per game | $7.3k / $2.1k | $10.9k / $4.5k | $14.8k / $7.6k | |
 
-"Trailing at 60%" is measured at the start of round ⌊0.6 × rounds⌋ + 1 (13 / 16 / 19). The leader's share of total
-worth keeps growing after mid-game (+8 / +12 / +14 points), but the result stays open: a 60%-of-the-way deficit still
-wins 40–43% of the time and about half of all games change leader in the final phase.
+**Opponent income is below 40% at 20 and 30 rounds** (30.7 / 36.9%; it was 27% at the start of this round).
+Every way I found to push it higher (bigger tolls, less lap pay or bounty cash, pricier buyouts, a smaller pot)
+also pushed bankruptcies to 10–20% or comebacks below 33%. Tolls feed the leader, and the comeback bonus,
+which keeps games open, is itself bank money ($3k of the $11k bank income at 30 rounds). In a 20-round game players
+own less property, so tolls are naturally a smaller share. I chose open games and few knockouts over the last
+3–9 points of opponent income.
 
-**Bankruptcies above 5%** at 25–30 rounds come from the last roll: a trailing AI swings as hard as it can when the
-model sees no other way to win (review round 2, item B), and sometimes that ends in bankruptcy, in a game it would
-have lost on worth anyway. The fallback picks the largest multiplier *without* a modelled bankruptcy, which cut
-these from 7.7 / 12.4 / 14.2% to the numbers above; the remaining ones come from stops the model only knows on
-average (cards, taxes). Every other bankruptcy: 0.6 / 2.0 / 3.0%.
+**Multiplier use fell** (x2 and up on 29% of rolls at 30 rounds, ~48% before): with the flatter toll table most roads
+ahead hold an opponent toll, so a multiplier is now a real gamble rather than a default. The AI still beats a
+never-multiplying player clearly (see below).
 
-AI head-to-head at 25 rounds (2000 games per line, seats alternated; win % of the full AI): vs a naive duel player
-(always x1, never buys out or raids at the corner) **74.8%**, vs never multiplying 71.2%, vs always x3 65.4%, vs never
-buying out 61.9%, vs always buying out 49.5%, vs never raiding at the corner 50.3%, vs random raid target 51.0%.
-The last-roll logic (P(win), opponent reply model) is worth 53.1% vs a money-maximising last roll (8000 games), and it
-also evened out seats (seat 0 was 48–49%).
+AI head-to-head at 30 rounds (2000 games per line, seats alternated; win % of the full AI): vs a naive duel player
+(always x1, never buys out or raids at the corner) **63.4%**, vs never multiplying 59.0%, vs always x3 74.9%, vs never
+加价 60.9%, vs always 加价 51.3%, vs never buying out 55.1%, vs always buying out 52.6%, vs never raiding at the
+corner 52.9%, vs random raid target 55.0%, vs always buying 50.7%. The full AI beats every simplified policy.
 
 ## Tuning decisions (in the order they were made)
 
@@ -205,7 +209,22 @@ Decisions 1–11 were made with 15-round games (then the default; "R10" = round 
     blocks (buy / fly to a city that would give the opponent its 3rd region); hi-lo `pay` fields; no multiplier on
     bounties met by a refill; `st.mult` reset when the move ends; `bounty-progress` event; lost Vegas stake in the pot
     before the `hilo` event. Regression test for each in `tests/duel.rules.test.js` (26 tests).
-15. Checked and left alone (no measurable gain): energy +3/turn, cap 15, x5 at 5–6⚡, final tolls ×3 (more busts,
+15. **Round 2 (SPEC §8)**. New rules first (20/30/40 rounds, comeback window and gap with an unmultiplied bonus,
+    final-phase snow fine, 加价, trio refills that skip met bounties, fly raid only with a target). With the old
+    numbers they gave **18 / 41 / 52% bankruptcies** at 20 / 30 / 40 rounds: almost all were final-phase landmark
+    tolls ×2 × 1.5 (加价) at x1. Then, in order:
+    - a duel toll table (`DUEL.rate`) that is flatter: low levels pay more, landmarks much less, ×0.7 overall;
+    - final tolls ×1.5 (with 加价 on top the old ×2 is ×3);
+    - the AI expects 加价 when it values a stop (it was multiplying next to landmarks with an energetic owner);
+    - bank income down (lap $100, bounty cash ×0.4, pot +$10/turn) to lift opponent income;
+    - comeback bonus scaled with length ($800 / 1000 / 1200) — the only lever that kept comebacks and final-phase
+      lead changes on target once tolls carried more of the game;
+    - seat 1 start bonus $250 (seat 0 won 53% at 30–40 rounds with $100).
+    The AI's duel reserve now follows the real danger (opponent's biggest toll incl. final factor and 加价, capped at
+    `AI_DUEL.reserveCap`), so it declines ~6% of buy/upgrade offers; a higher cap changed nothing measurable.
+    `DUEL.buyFactor` / `DUEL.upFactor` were tried (1.5): they cut buyouts and comebacks without raising opponent
+    income, so they stay at 1.
+16. Checked and left alone (no measurable gain): energy +3/turn, cap 15, x5 at 5–6⚡, final tolls ×3 (more busts,
     fewer final lead changes), AI energy value 14–32, AI risk 0.6–1.7, AI reserve for buying.
 
 Not done / ideas: the duel economy is cash-rich in the second half, so buying

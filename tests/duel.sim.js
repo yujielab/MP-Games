@@ -26,16 +26,16 @@ const sum = (a) => a.reduce((x, y) => x + y, 0);
 const pct = (a, q) => { const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(q * b.length))]; };
 
 const S = {
-  gapMid: [], gapEnd: [], bank: [], tolls: [], cash8: [], turns: [], rolls: [], rounds: [], why: {}, seatWins: [0, 0], trailing10: 0, trailing10Won: 0, bounties: [], bountyIds: {},
+  spendNo: [], oppShare: [], reacts: [], reactOffers: [], gapMid: [], gapEnd: [], bank: [], tolls: [], cash8: [], turns: [], rolls: [], rounds: [], why: {}, seatWins: [0, 0], trailing10: 0, trailing10Won: 0, bounties: [], bountyIds: {},
   mult: {}, raids: [], raidBlocks: [], raidMiss: [], buyouts: [], buyoutOffers: [], tollBlocks: [], finalLeadChanges: [],
   leadChanges: [], margins: [], comeback: [], bigSwings: [], tollMax: [], potWins: [], busts: 0, allin: 0, finalReached: 0,
 };
 const t0 = Date.now();
 for (let g = 0; g < GAMES; g++) {
   const cfg = { mode: 'duel', players: [{ name: 'A', ai: true }, { name: 'B', ai: true }], rounds: ROUNDS };
-  const c = { allin: false, bank: 0, tolls: 0, cash8: null, rolls: 0, turns: 0, bounties: 0, raids: 0, raidBlocks: 0, raidMiss: 0, buyouts: 0, offers: 0, tollBlocks: 0, finalLC: 0, lc: 0, cb: 0, big: 0, tollMax: 0, pot: 0 };
+  const c = { spendAsk: 0, spendNo: 0, opp: 0, reacts: 0, reactOffers: 0, allin: false, bank: 0, tolls: 0, cash8: null, rolls: 0, turns: 0, bounties: 0, raids: 0, raidBlocks: 0, raidMiss: 0, buyouts: 0, offers: 0, tollBlocks: 0, finalLC: 0, lc: 0, cb: 0, big: 0, tollMax: 0, pot: 0 };
   let leader = 0, at10 = null, lastMult = null, mid = null;
-  const st = play(ZB, cfg, 777000 + g, (evs, st) => {
+  const st = play(ZB, cfg, 777000 + g, (evs, st, a) => {
     for (const e of evs) {
       const s = e.s;
       // invariants
@@ -57,12 +57,13 @@ for (let g = 0; g < GAMES; g++) {
         case 'raid': c.raids++; break;
         case 'raid-block': c.raidBlocks++; break;
         case 'raid-miss': c.bank += e.amt; c.raidMiss++; break;
-        case 'buyout': c.buyouts++; break;
+        case 'buyout': c.buyouts++; c.opp += e.amt; break;
+        case 'react': c.reacts++; break;
         case 'shield-use': c.tollBlocks++; break;
         case 'energy': if (e.why === 'comeback') c.cb++; break;
         case 'bust': if (s.round === ROUNDS && e.p === s.cur) c.allin = true; break;
         case 'pot': c.bank += e.amt; c.pot++; break;
-        case 'pay': if (e.why === 'toll') c.tolls += e.amt; if (e.why === 'toll') c.tollMax = Math.max(c.tollMax, e.amt); if (e.amt >= 500) c.big++; break;
+        case 'pay': if (e.why === 'toll') c.opp += e.amt; if (e.why === 'toll') c.tolls += e.amt; if (e.why === 'toll') c.tollMax = Math.max(c.tollMax, e.amt); if (e.amt >= 500) c.big++; break;
         case 'gain': case 'lap': if (e.why !== 'pot') c.bank += e.amt; if (e.amt >= 500) c.big++; break;
       }
       const d = worthOf(s, 0) - worthOf(s, 1), l = d > 0 ? 1 : d < 0 ? -1 : 0;
@@ -70,6 +71,8 @@ for (let g = 0; g < GAMES; g++) {
       if (l) leader = l;
     }
     if (st.wait && st.wait.k === 'buyout') c.offers++;
+    if (st.wait && st.wait.k === 'react') c.reactOffers++;
+    if (a && (a.type === 'buy' || a.type === 'up')) { c.spendAsk++; if (!a.yes) c.spendNo++; }
   });
   assert.ok(st.over);
   if (st.final) S.finalReached++;
@@ -82,6 +85,8 @@ for (let g = 0; g < GAMES; g++) {
   S.bounties.push(c.bounties); S.raids.push(c.raids); S.raidBlocks.push(c.raidBlocks); S.raidMiss.push(c.raidMiss);
   S.buyouts.push(c.buyouts); S.buyoutOffers.push(c.offers); S.tollBlocks.push(c.tollBlocks);
   S.finalLeadChanges.push(c.finalLC); S.leadChanges.push(c.lc); S.comeback.push(c.cb); S.bigSwings.push(c.big);
+  S.spendNo.push(c.spendNo / Math.max(1, c.spendAsk));
+  S.oppShare.push(c.opp / Math.max(1, c.opp + c.bank)); S.reacts.push(c.reacts); S.reactOffers.push(c.reactOffers);
   S.bank.push(c.bank); S.tolls.push(c.tolls); if (c.cash8 !== null) S.cash8.push(c.cash8);
   S.tollMax.push(c.tollMax); S.potWins.push(c.pot);
   if (st.over.why === 'rounds') {
@@ -106,6 +111,7 @@ const out = {
   leadChangesPerGame: +avg(S.leadChanges).toFixed(2), finalLeadChangesPerGame: +avg(S.finalLeadChanges).toFixed(2),
   gamesWithFinalLeadChangePct: +(100 * S.finalLeadChanges.filter((x) => x > 0).length / GAMES).toFixed(1),
   comebackTurnsPerGame: +avg(S.comeback).toFixed(2), bigMoments500PerGame: +avg(S.bigSwings).toFixed(2),
+  oppIncomePct: +(100 * avg(S.oppShare)).toFixed(1), buyUpDeclinedPct: +(100 * avg(S.spendNo)).toFixed(1), reactsPerGame: +avg(S.reacts).toFixed(2), reactOffersPerGame: +avg(S.reactOffers).toFixed(2),
   bankIncomePerGame: Math.round(avg(S.bank)), tollsPerGame: Math.round(avg(S.tolls)), cashBothRound8: Math.round(avg(S.cash8)),
   bustPct: +(100 * S.busts / GAMES).toFixed(1), bustLastRoundMoverPct: +(100 * S.allin / GAMES).toFixed(1),
   biggestTollMedian: pct(S.tollMax, 0.5), potWinsPerGame: +avg(S.potWins).toFixed(2),
