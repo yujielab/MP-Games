@@ -62,7 +62,7 @@ up to 60 nodes per kind.
 ## Review shots (`notes/fx-shots/`)
 s01 big number with x3 badge · s02 gold xl (rays) · s03 loss xl with x5 · s04 cash burst into a chip · s05 reward
 (mobile) · s06 reward (desktop) · s07 gold banner · s08 final-phase banner (desktop) · s09 fate card with x3 · s10 card
-back · s11 shield in its glass case · s12 raid on a tile · s13 fireworks · s14 countdown ring + the ?fxdemo panel.
+back · s11 shield in its glass case · s12 raid on a tile · s13 fireworks · s14 countdown ring + the ?fxdemo panel · s15 stacked toasts · s16 versus · s17 tally (险胜) · s18 最后一掷! heartbeat banner.
 
 ## Notes for the UI track
 - `reward()` without `auto` waits for the human; pass `auto` for AI/remote players.
@@ -72,3 +72,21 @@ back · s11 shield in its glass case · s12 raid on a tile · s13 fireworks · s
 - The ring plays its own alarm in the last 5 s; if the UI also plays `sfx('tick')` for the same second, the tick is
   dropped (and vice versa) so the two never double up.
 - FX draws above the game (z-index 900; reward dialog 950); the demo panel is 2000.
+
+
+## Round 2 (SPEC §8.4, review R25 / R27 / R34)
+
+| call | what it does | time |
+|---|---|---|
+| `toast({title, items, tone, who})` | Compact card that drops in at the top (who = `{name, color}` or a name; a colour dot + name tag, the title, up to 4 mini items with icon + value), holds, slides away. Never takes input. At most two on screen; more are queued, each call resolves when its own card has left. | 1.4 s (fast 0.7) |
+| `versus({left:{name,color,html}, right:{…}, sub})` | Two striped diagonal panels in the players' colours sweep in from the sides, round badges (put the avatar `html` inside) slide in with overshoot, VS slams from 400% with a boom, shake, sparkles and speed streaks, then the sub line; everything sweeps back out. | 1.8 s (fast 0.9) |
+| `tally({left:{name,color,amount}, right:{…}, margin, title})` | Light dim, a gold-rimmed card ("终局结算" or `title`), both worths count up side by side with rising coin ticks, the winner's column swells and glows, then a red stamp slams in: `险胜 $60` when the margin is under max($300, 8% of the bigger worth), else `大胜 $8,320`; `平局` on a tie; `stamp` overrides the word. | 1.6 s (fast 0.8) |
+| `banner(text, {pulse:true})` | Heartbeat variant for 最后一掷! / 赛点!: lub-dub on the text every 0.76 s, a red vignette breathing at the screen edges, a low double thump (`sfx('heart')`). Default length 1.9 s. | |
+
+Changes to existing behaviour:
+- **`banner` `ms` is now the whole time on screen** (in + hold + out), so `await upTo(FX.banner(t, {ms}), ms)` sees it gone. Default 1.5 s.
+- **Z-order (R27):** banners, toasts, versus and tally live in a top layer (`.fx-top`, z-index 970), above the reward overlay (950), so they never slam in under a dimmed modal.
+- **Reward exit (R34):** on collect the overlay stops taking pointer input at once, and the dim/rays fade during the flight of the items, so the backdrop is gone when the last item lands. Total for an AI reward with `auto: 300` ≈ 2.3 s (fast 1.4 s).
+- **Anchors (R25):** `at` / `from` / `to` accept an Element, `{x, y}`, or a rect `{left, top, width, height}`. For an Element FX uses, in order: the centre of its `getBoundingClientRect()` (3D board transforms included); if it is 0×0 (like `.tok`), the centre of the union of its visible descendants (the piece body); if it has none but is rendered, its own point; if it is not rendered (`display:none`, detached), the centre of the nearest ancestor that has a size; only then the middle of the screen. Verified: `bigNumber(-50, {at: tok})` lands within 1 px of each piece body.
+- New sound `heart`.
+- `?fxdemo` has a "round 2" group: toast, three stacked toasts, versus, tally (close and big), 最后一掷!, 赛点!, banner over a reward, number anchored on a `.tok`.
