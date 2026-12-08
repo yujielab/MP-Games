@@ -36,6 +36,16 @@ The items below are clarifications and **additive** extras.
   has energy, an `energy` event (`why:'bounty'`) follows; the shield is not announced separately. Then `bounty-new`.
 - `lap` in a duel may carry `cb` (the comeback bonus included in `amt`), `x` (final ×2) and `m`.
   `pay`, `shield-use`, `due` and the `raise` wait carry `m` / `x` when they applied. `pot` carries `m`.
+- **`raid-call { p }`** (new event) is emitted when a `{type:'raid-call'}` is accepted at the fly corner, before the
+  `raid` wait / `raid-miss`, so a host can tell an accepted call from an ignored action.
+- **Hi-lo payouts in a duel**: the Vegas stake comes back unmultiplied and only the winnings above it are multiplied
+  (`gain` has `m` only then); `cashout.amt` is the amount actually paid. `stop` at step 0 is a plain refund.
+  Invalid hi-lo guesses are ignored and the wait stays (it used to be cleared).
+- `ZB.deckSize(mode, 'chance' | 'fate')` gives the number of cards dealt in that mode (classic excludes the
+  duel-only cards appended to `ZB.CHANCE` / `ZB.FATE`).
+- The `energy` event after a bounty reports the energy actually gained (capped at 12), not the nominal prize.
+- At a round wrap the new turn's `cur` is set and the multiplier reset before expired bounties are refilled, so an
+  instantly completed refill (e.g. `trio`) is never multiplied; the player whose turn starts is checked first.
 - `raid-miss` carries `m` when > 1. `over` for a monopoly has `p` (the winner, also `rank[0]`) and `regions`.
 - Snapshot in a duel also has `finalFrom`.
 - The 航天中心 fly wait is always offered in a duel (`raid:true`), even when `opts` is empty.
@@ -77,37 +87,45 @@ The simulation asserts on every event: cash ≥ 0 and integer, 0 ≤ energy ≤ 
 bounties, `mult` before every `dice`, every wait answered by `ZB.ai` and accepted by the engine, no engine loop,
 every game ends.
 
-## Final stats per length (2000 seeded AI-vs-AI duels each)
+## Final stats per length (3000 seeded AI-vs-AI duels each; after the review fixes)
 
 | stat | 20 rounds | 25 rounds (default) | 30 rounds | target |
 |---|---|---|---|---|
-| turns / rolls per game | 40 / 45.6 | 49.8 / 56.8 | 59.5 / 67.9 | |
+| turns / rolls per game | 40 / 45.5 | 49.7 / 56.7 | 59.4 / 67.7 | |
 | final phase | rounds 18–20 | rounds 22–25 | rounds 26–30 | |
-| win reasons (rounds / bust / monopoly) | 98.9 / 0.7 / 0.5% | 96.2 / 2.5 / 1.4% | 94.3 / 3.6 / 2.1% | busts ≤ 5% |
-| seat 0 wins | 49.9% | 50.4% | 51.4% | ~50% |
-| player trailing at 60% of the game wins | **41.0%** | **39.8%** | **40.6%** | 35–40% |
-| games with a lead change in the final phase | **47.9%** | **45.6%** | **46.8%** | ≥ 45% |
-| close games (margin < 15% of total worth) | **49.6%** | **44.0%** | **42.9%** | ≥ 40% |
-| gap at mid-game → at the end (% of total worth) | 12.5 → 19.9 | 13.0 → 22.9 | 13.1 → 24.1 | no snowball |
+| bankruptcies, all / excluding last-round all-ins | 3.1 / 0.5% | 5.6 / 1.9% | 6.2 / 2.8% | ≤ 5% |
+| monopoly wins | 0.6% | 2.0% | 2.9% | |
+| seat 0 wins | 48.4% | 49.4% | 49.9% | ~50% |
+| player trailing at 60% of the game wins | **41.8%** | **40.3%** | **41.3%** | 35–40% |
+| games with a lead change in the final phase | **53.3%** | **49.8%** | **49.5%** | ≥ 45% |
+| close games (margin < 15% of total worth) | **51.7%** | **44.2%** | **41.1%** | ≥ 40% |
+| gap at mid-game → at the end (% of total worth) | 12.6 → 20.4 | 12.9 → 23.9 | 13.0 → 25.7 | no snowball |
 | lead changes per game | 6.4 | 7.1 | 7.9 | |
-| bounties per game / per turn | 19.2 / 0.48 | 24.1 / 0.48 | 28.7 / 0.48 | ≈ 0.45 / turn |
-| multiplier use x1 / x2 / x3 / x5 | 47 / 13 / 38 / 2% | 53 / 11 / 34 / 2% | 57 / 10 / 31 / 2% | |
-| raids per game (+ blocked) | **2.75** (+0.33) | **3.50** (+0.42) | **4.25** (+0.49) | ≥ 1.5 |
-| buyouts per game (offers) | **3.75** (4.9) | **5.51** (6.3) | **6.99** (7.5) | ≥ 1.5 |
-| tolls blocked by a shield per game | 1.54 | 2.12 | 2.68 | |
-| comeback turns per game | 9.9 | 12.6 | 14.9 | |
-| single cash moments ≥ $500 per game | 5.7 | 7.7 | 10.4 | |
-| median biggest toll in a game | $990 | $1,400 | $1,845 | |
+| bounties per turn (per game) | 0.48 (19.2) | 0.48 (24.1) | 0.48 (28.7) | ≈ 0.45 / turn |
+| multiplier use x1 / x2 / x3 / x5 | 47 / 13 / 37 / 2% | 53 / 12 / 34 / 2% | 57 / 10 / 31 / 2% | |
+| raids per game (+ blocked) | **2.73** (+0.33) | **3.47** (+0.41) | **4.22** (+0.49) | ≥ 1.5 |
+| buyouts per game (offers) | **3.42** (4.9) | **5.28** (6.3) | **6.83** (7.5) | ≥ 1.5 |
+| tolls blocked by a shield per game | 1.50 | 2.09 | 2.62 | |
+| comeback turns per game | 9.9 | 12.5 | 14.9 | |
+| single cash moments ≥ $500 per game | 5.7 | 7.5 | 10.4 | |
+| median biggest toll in a game | $1,010 | $1,440 | $1,890 | |
 | trip fund wins per game | 1.6 | 2.0 | 2.4 | |
-| bank income / tolls per game | $14.9k / $2.7k | $17.4k / $4.5k | $20.5k / $6.9k | |
+| bank income / tolls per game | $14.8k / $2.7k | $17.3k / $4.6k | $20.4k / $7.0k | |
 
 "Trailing at 60%" is measured at the start of round ⌊0.6 × rounds⌋ + 1 (13 / 16 / 19). The leader's share of total
-worth does keep growing after mid-game (about +7 / +10 / +11 points), but the comeback rule keeps the result open:
-a 60%-of-the-way deficit still wins ~40% of the time, and nearly half of all games change leader in the final phase.
+worth keeps growing after mid-game (about +8 / +11 / +13 points), but the comeback rule keeps the result open:
+a 60%-of-the-way deficit still wins ~41% of the time, and about half of all games change leader in the final phase.
+
+**Bankruptcies above 5%** at 25–30 rounds are mostly deliberate: on the very last roll a trailing AI now goes all-in
+(x5) when that raises its chance to win (review item 4), and some of those all-ins bust — a game it would have lost
+on worth anyway. Busts that are not the mover's bankruptcy in the last round are 0.5 / 1.9 / 2.8%.
+Seat 1 gained ~1 point from knowing the exact final position on the last roll; a smaller seat-1 start bonus
+($50 or $0) made no measurable difference, so it stays $100.
 
 AI head-to-head at 25 rounds (2000 games per line, seats alternated; win % of the full AI): vs a naive duel player
-(always x1, never buys out or raids at the corner) **73.5%**, vs never multiplying 68.7%, vs always x3 62%, vs never
-buying out 62.8%, vs always buying out 50.6%, vs never raiding at the corner 50.2%, vs random raid target 50.9%.
+(always x1, never buys out or raids at the corner) **75.3%**, vs never multiplying 71.5%, vs always x3 64.2%, vs never
+buying out 62.1%, vs always buying out 49.8%, vs never raiding at the corner 50.1%, vs random raid target 51.3%.
+The last-roll logic alone is worth 52.7% vs the old money-maximising last roll (8000 games).
 
 ## Tuning decisions (in the order they were made)
 
@@ -158,7 +176,15 @@ Decisions 1–11 were made with 15-round games (then the default; "R10" = round 
     1.25 → 1.0 (busts 9.7% → 4% at 25), comeback 75% → 80% with +2⚡, comeback lap +$300 (scaled to +$350 at 30
     rounds, where +$300 left close games at 39%), final phase 15% of the length, bounty expiry 4 → 6 rounds
     (0.52 → 0.48 bounties per turn). Stronger comeback (85% / +$400) overshot: trailing-at-60% 41–44%.
-13. Checked and left alone (no measurable gain): energy +3/turn, cap 15, x5 at 5–6⚡, final tolls ×3 (more busts,
+13. **Review fixes** (independent review of 8a4562f): Vegas stake was multiplied (riskless bet-and-stop under x3/x5);
+    stale multiplier at the round wrap multiplied seat 1's instant `trio` claims; invalid hi-lo guesses cleared the
+    wait; the AI maximised money instead of win chance on its last roll; the AI bought out on its last turn (pure
+    loss). All fixed with a regression test each (`tests/duel.rules.test.js`). I also swept every `act` branch for
+    "mutate before validate": only `hilo` had it (`buy`/`up`/`fly`/`buyout` treat an unusable answer as a decline by
+    design). Low items done too: bounty energy at the cap, `raid-call` event, AI takes instant monopoly buys and fly
+    targets, `ZB.deckSize`. The buyout value is now split into income from the opponent's remaining turns and tolls
+    we no longer pay on our own remaining turns, with region bonuses scaled by the opponent's turns left.
+14. Checked and left alone (no measurable gain): energy +3/turn, cap 15, x5 at 5–6⚡, final tolls ×3 (more busts,
     fewer final lead changes), AI energy value 14–32, AI risk 0.6–1.7, AI reserve for buying.
 
 Not done / ideas: the duel economy is cash-rich in the second half, so buying

@@ -247,6 +247,126 @@ test('bounty expiry and pot growth over turns', () => {
   assert.strictEqual(find(evs, 'potup').pot, st.pot);
 });
 
+// ---- review fixes
+test('Vegas stake comes back unmultiplied; only winnings are multiplied; stop at step 0 is a plain refund', () => {
+  const { st } = game();
+  const p = st.players[0];
+  st.mult = 3;
+  st.wait = { k: 'hilo', p: 0, card: 7, win: ZB.HILO.stake, step: 0, stake: ZB.HILO.stake };
+  let cash = p.cash, evs = ZB.act(st, { type: 'hilo', g: 'stop' });
+  assert.strictEqual(p.cash, cash + ZB.HILO.stake, 'refund only');
+  assert.strictEqual(find(evs, 'cashout').amt, ZB.HILO.stake);
+  assert.ok(!('m' in find(evs, 'gain')));
+  // one right guess: win 100 = stake 50 back + 50 profit × 3
+  st.mult = 3;
+  st.wait = { k: 'hilo', p: 0, card: 7, win: 100, step: 1, stake: 50 };
+  cash = p.cash; evs = ZB.act(st, { type: 'hilo', g: 'stop' });
+  assert.strictEqual(p.cash, cash + 50 + 50 * 3);
+  assert.strictEqual(find(evs, 'cashout').amt, 200);
+  assert.strictEqual(find(evs, 'gain').m, 3);
+  // carnival hi-lo (no stake): the whole win is multiplied
+  st.mult = 2;
+  st.wait = { k: 'hilo', p: 0, card: 7, win: 50, step: 1, stake: 0 };
+  cash = p.cash; evs = ZB.act(st, { type: 'hilo', g: 'stop' });
+  assert.strictEqual(p.cash, cash + 100);
+});
+
+test('invalid hi-lo guesses are ignored and keep the game waiting', () => {
+  const { st } = game();
+  const w = { k: 'hilo', p: 0, card: 7, win: 50, step: 0, stake: 50 };
+  st.wait = Object.assign({}, w);
+  for (const g of ['x', undefined, 'STOP']) {
+    assert.deepStrictEqual(ZB.act(st, { type: 'hilo', g }), []);
+    assert.deepStrictEqual(st.wait, w);
+  }
+});
+
+test('round wrap: an instantly completed refill is not multiplied, and the player whose turn starts claims first', () => {
+  for (const both of [false, true]) {
+    const { st } = game();
+    st.bounties.forEach((b, k) => { b.ttl = k === 0 ? 1 : 9; });
+    st.bounties[1].id = 'lap'; st.bounties[2].id = 'pot';
+    st.decks.bounty = { list: ['trio', 'buy', 'up'], pos: 0 };
+    for (const i of [10, 11]) st.owner[i] = 1;
+    if (both) for (const i of [16, 17]) st.owner[i] = 0;
+    st.cur = 1; st.mult = 3; st.wait = null; st.queue = [{ op: 'next' }];
+    const evs = ZB.begin(st);
+    const b = find(evs, 'bounty');
+    assert.strictEqual(b.id, 'trio');
+    assert.strictEqual(b.p, both ? 0 : 1);
+    assert.strictEqual(b.prize.cash, ZB.BOUNTIES.trio.prize.cash);
+    assert.ok(!('m' in b));
+    assert.strictEqual(st.mult, 1);
+  }
+});
+
+test('bounty energy event reports the energy actually gained at the cap', () => {
+  const { st } = game({ setup: (st) => { setBounties(st, ['mult', 'pot', 'game']); } });
+  st.players[0].energy = D.energyMax;
+  dice(1, 2);
+  const evs = ZB.act(st, { type: 'roll', m: 2 }); // pays 1, bounty gives 4 → capped
+  const e = evs.find((x) => x.t === 'energy' && x.why === 'bounty');
+  assert.strictEqual(e.n, D.energyMax);
+  assert.strictEqual(e.amt, D.multCost[2]);
+});
+
+test('an accepted raid-call is announced', () => {
+  const { st } = game({ setup: (st) => { st.players[0].pos = 5; st.owner[12] = 1; } });
+  dice(2, 2);
+  ZB.act(st, { type: 'roll' });
+  const evs = ZB.act(st, { type: 'raid-call' });
+  assert.deepStrictEqual([evs[0].t, evs[0].p], ['raid-call', 0]);
+});
+
+test('deck sizes per mode', () => {
+  const duelOnly = (L) => L.filter((c) => c.duel).length;
+  assert.strictEqual(ZB.deckSize(undefined, 'chance'), ZB.CHANCE.length - duelOnly(ZB.CHANCE));
+  assert.strictEqual(ZB.deckSize('duel', 'chance'), ZB.CHANCE.length);
+  assert.strictEqual(ZB.deckSize(undefined, 'fate'), ZB.FATE.length - duelOnly(ZB.FATE));
+  assert.strictEqual(ZB.deckSize('duel', 'fate'), ZB.FATE.length);
+  const st = ZB.newGame({ mode: 'duel', players: [{ name: 'a' }, { name: 'b' }] });
+  assert.strictEqual(st.decks.chance.list.length, ZB.deckSize('duel', 'chance'));
+});
+
+// The last roll of the game: seat 1 in the last round, start just ahead (every roll passes it), final lap ×2.
+function lastRoll(lead) {
+  const { st } = game({ rounds: 3 });
+  st.round = 3; st.cur = 1;
+  const p = st.players[1], o = st.players[0];
+  p.pos = 28; p.energy = 12; p.cb = false;
+  o.cash = 3000; p.cash = 3000 + lead;
+  st.wait = { k: 'roll', p: 1, mults: [1, 2, 3, 5] };
+  return st;
+}
+test('AI last roll: behind → the multiplier that can still win; ahead → no needless risk', () => {
+  // behind by 700: x1/x2/x3 laps (300/600/900 incl. final ×2)... x3 already wins, x5 too: the smallest that wins
+  let st = lastRoll(-700);
+  assert.strictEqual(ZB.ai(st).m, 3);
+  st = lastRoll(-1000);
+  assert.strictEqual(ZB.ai(st).m, 5);
+  st = lastRoll(1000);
+  assert.strictEqual(ZB.ai(st).m, 1);
+});
+
+test('AI declines buyouts on its last turn (unless it wins by monopoly), takes instant monopoly buys', () => {
+  const { st } = game({ rounds: 3 });
+  st.round = 3; st.cur = 1;
+  st.owner[21] = 0; st.level[21] = 2;
+  st.players[1].cash = 50000;
+  st.wait = { k: 'buyout', p: 1, i: 21, cost: ZB.buyoutCost(st, 21) };
+  assert.strictEqual(ZB.ai(st).yes, false);
+  for (const i of [5, 7, 8, 10, 11, 12, 26]) st.owner[i] = 1;
+  st.owner[27] = 0;
+  st.wait = { k: 'buyout', p: 1, i: 27, cost: ZB.buyoutCost(st, 27) };
+  assert.strictEqual(ZB.ai(st).yes, true, 'a buyout that completes the 3rd region wins');
+  // buy: the 3rd region completes → always buy, even when cash is tight
+  st.owner[27] = -1;
+  st.players[1].cash = SPACES27();
+  st.wait = { k: 'buy', p: 1, i: 27 };
+  assert.strictEqual(ZB.ai(st).yes, true);
+  function SPACES27() { return ZB.SPACES[27].p; }
+});
+
 test('every duel wait has an AI answer the engine accepts', () => {
   const kinds = {};
   for (let g = 0; g < 200; g++) {

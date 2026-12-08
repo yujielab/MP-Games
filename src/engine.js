@@ -233,6 +233,8 @@ const ZB = (() => {
     return { c: i - 24, r: 0 };
   };
 
+  // Cards in a deck for a mode: the duel-only cards are appended to CHANCE / FATE but never dealt in classic.
+  const deckSize = (mode, deck) => (deck === 'fate' ? FATE : CHANCE).filter((c) => mode === 'duel' || !c.duel).length;
   const ownable = (i) => SPACES[i].t === 'city' || SPACES[i].t === 'park';
 
   function newGame(cfg) {
@@ -401,9 +403,10 @@ const ZB = (() => {
     if (m > 1 && pr.cash && DUEL.bountyMult) { pr.cash *= m; d.m = m; } // cash won during a multiplied move is multiplied too
     if (pr.cash) p.cash += pr.cash;
     if (pr.shield) addShield(st, p);
+    const e0 = p.energy;
     if (pr.energy) p.energy = Math.min(DUEL.energyMax, p.energy + pr.energy);
     emit('bounty', d);
-    if (pr.energy) emit('energy', { p: pid, amt: pr.energy, n: p.energy, why: 'bounty' });
+    if (pr.energy) emit('energy', { p: pid, amt: p.energy - e0, n: p.energy, why: 'bounty' });
     st.bounties[b] = newBounty(st);
     emit('bounty-new', { b, id: st.bounties[b].id });
     // a raid prize is played right away (or as soon as the current decision is made)
@@ -561,6 +564,17 @@ const ZB = (() => {
     emit('card', { p: p.id, deck: name, c: ci });
     progress(st, p.id, 'card', emit);
     effect(st, p, Object.assign({ deck: name, ci }, c), emit);
+  }
+
+  // Pay out a hi-lo game. In a duel the multiplier applies to the winnings only: a Vegas stake comes back as it was.
+  // Returns the amount paid.
+  function hiloPay(st, p, win, stake, emit) {
+    if (!duel(st)) { if (win > 0) gain(st, p, win, emit, 'hilo'); return win; }
+    const back = Math.min(stake, win), profit = win - back, m = multFor(st, p.id);
+    const d = { p: p.id, amt: back + profit * (profit > 0 ? m : 1), why: 'hilo' };
+    if (m > 1 && profit > 0) d.m = m;
+    if (d.amt > 0) { p.cash += d.amt; emit('gain', d); }
+    return d.amt;
   }
 
   function quizWait(st, p) {
@@ -762,13 +776,14 @@ const ZB = (() => {
       const n = st.players.length;
       let i = st.cur, wrapped = false;
       do { i = (i + 1) % n; if (i === 0) wrapped = true; } while (st.players[i].out);
+      if (wrapped && st.round >= (st.rounds || RULES.hardCap)) { finish(st, 'rounds', emit); return; }
+      // the new turn's state first, so round-start bookkeeping never sees the last move's multiplier
+      st.cur = i;
+      if (duel(st)) st.mult = 1;
       if (wrapped) {
-        if (st.round >= (st.rounds || RULES.hardCap)) { finish(st, 'rounds', emit); return; }
         st.round++;
         if (duel(st)) expireBounties(st, emit);
       }
-      st.cur = i;
-      if (duel(st)) st.mult = 1;
       st.queue.unshift({ op: 'turn' });
     },
   };
@@ -836,6 +851,7 @@ const ZB = (() => {
     } else if (w.k === 'fly') {
       if (a.type === 'raid-call' && w.raid) {
         st.wait = null;
+        emit('raid-call', { p: p.id });
         startRaid(st, p, emit);
         run(st, emit);
         return ev;
@@ -879,12 +895,12 @@ const ZB = (() => {
         st.wait = { k: 'hilo', p: p.id, card: card(), win: HILO.stake, step: 0, stake: HILO.stake };
       } else emit('nobet', { p: p.id });
     } else if (w.k === 'hilo') {
-      if (a.type !== 'hilo') return ev;
+      if (a.type !== 'hilo' || (a.g !== 'stop' && a.g !== 'hi' && a.g !== 'lo')) return ev;
       st.wait = null;
       if (a.g === 'stop') {
-        if (w.win > 0) gain(st, p, w.win, emit, 'hilo');
-        emit('cashout', { p: p.id, amt: w.win, stake: w.stake });
-      } else if (a.g === 'hi' || a.g === 'lo') {
+        const paid = hiloPay(st, p, w.win, w.stake, emit);
+        emit('cashout', { p: p.id, amt: paid, stake: w.stake });
+      } else {
         let next = card();
         while (next === w.card) next = card(); // a tie is dealt again
         const ok = a.g === 'hi' ? next > w.card : next < w.card;
@@ -892,9 +908,9 @@ const ZB = (() => {
         const done = !ok || step >= HILO.steps;
         emit('hilo', { p: p.id, from: w.card, to: next, g: a.g, ok, win, step, stake: w.stake, done });
         if (!done) st.wait = { k: 'hilo', p: p.id, card: next, win, step, stake: w.stake };
-        else if (ok) { gain(st, p, win, emit, 'hilo'); emit('cashout', { p: p.id, amt: win, stake: w.stake }); }
+        else if (ok) { const paid = hiloPay(st, p, win, w.stake, emit); emit('cashout', { p: p.id, amt: paid, stake: w.stake }); }
         else if (w.stake) st.pot += w.stake; // a lost Vegas stake goes into the trip fund
-      } else return ev;
+      }
     } else if (w.k === 'buyout') {
       if (a.type !== 'buyout') return ev;
       st.wait = null;
@@ -937,7 +953,7 @@ const ZB = (() => {
   // ---- duel AI
   const DICE = [0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1].map((k) => k / 36); // P(sum)
   const VISIT = 0.038;                // chance a given stop is landed on in one turn: 1/30 × ~1.14 rolls
-  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 4, raidFly: 4, reserve: 1 };
+  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 4, raidFly: 4, reserve: 1, lastRoll: true };
   const turnsLeft = (st) => Math.max(0, st.rounds - st.round) + 1; // own turns left, this one included
 
   // Cash the mover can expect from landing on i, before the multiplier, in relative terms:
@@ -980,6 +996,7 @@ const ZB = (() => {
   }
   function rollOutlook(st, p) {
     let ev = 0, ev2 = 0, worst = 0;
+    const outs = [];
     for (let sum = 2; sum <= 12; sum++) {
       const to = (p.pos + sum) % N, lap = p.pos + sum >= N;
       let v = stopValue(st, p, to, p.shield > 0) + bountyCash(st, p, sum, to, lap);
@@ -987,12 +1004,36 @@ const ZB = (() => {
       ev += DICE[sum] * v;
       ev2 += DICE[sum] * v * v;
       worst = Math.min(worst, v / 2); // as cash out of the pocket
+      outs.push({ pr: DICE[sum], v, out: Math.max(0, -v / 2) });
     }
-    return { ev, worst, sd: Math.sqrt(Math.max(0, ev2 - ev * ev)) };
+    return { ev, worst, outs, sd: Math.sqrt(Math.max(0, ev2 - ev * ev)) };
+  }
+  // Turns the opponent still gets after this move (seat 0 moves first in a round).
+  const oppTurns = (st, p) => Math.max(0, st.rounds - st.round + (p.id === 0 ? 1 : 0));
+  // The last roll of our game: choose the multiplier by the chance of finishing ahead, not by money.
+  function lastRollMult(st, p, w, outs) {
+    const o = oppOf(st, p.id), lead = worth(st, p.id) - worth(st, o.id), can = p.cash + liquid(st, p.id);
+    let need = 0;
+    if (oppTurns(st, p) > 0) {
+      // the opponent still rolls once: keep a cushion the size of a good multiplied lap
+      const e = Math.min(DUEL.energyMax, o.energy + DUEL.energyTurn);
+      const om = w.mults.filter((m) => DUEL.multCost[m] <= e).pop() || 1;
+      need = om * RULES.lap;
+    }
+    let best = 1, bp = -1;
+    for (const m of w.mults) {
+      if (DUEL.multCost[m] > p.energy) continue;
+      let pw = 0;
+      for (const x of outs) if (m * x.out <= can && lead + m * x.v > need) pw += x.pr;
+      // a bigger multiplier only when it really raises the odds (it also raises the risk of going bust)
+      if (pw > bp + 1e-9) { bp = pw; best = m; }
+    }
+    return best;
   }
   function aiMult(st, p, w) {
-    const o = oppOf(st, p.id), { ev, worst, sd } = rollOutlook(st, p);
+    const o = oppOf(st, p.id), { ev, worst, sd, outs } = rollOutlook(st, p);
     const t = turnsLeft(st), lead = worth(st, p.id) - worth(st, o.id);
+    if (t <= 1 && AI_DUEL.lastRoll) return lastRollMult(st, p, w, outs);
     // energy is worth less late in the game and nothing once it would overflow
     // the fuller the tank, the cheaper a unit of energy
     let lam = AI_DUEL.energy * Math.min(1, (t - 1) / 3) * Math.max(0.2, Math.min(1, (1.3 * (DUEL.energyMax - p.energy)) / DUEL.energyMax));
@@ -1038,6 +1079,15 @@ const ZB = (() => {
   function completeRegions(st, pid) {
     return Object.keys(REGIONS).filter((g) => countRegion(st, pid, g) === regionSize(g)).length;
   }
+  // Would owning i win the duel on the spot (a 3rd complete region)?
+  function winsByOwning(st, p, i) {
+    if (!duel(st) || SPACES[i].t !== 'city') return false;
+    const o0 = st.owner[i];
+    st.owner[i] = p.id;
+    const win = completeRegions(st, p.id) >= DUEL.monopoly;
+    st.owner[i] = o0;
+    return win;
+  }
   function aiBuyout(st, p, w) {
     const i = w.i, s = SPACES[i], from = st.owner[i], t = turnsLeft(st);
     st.owner[i] = p.id;
@@ -1048,10 +1098,13 @@ const ZB = (() => {
     const theirs = toll(st, i), breaks = countRegion(st, from, s.g) === regionSize(s.g);
     const left = p.cash - w.cost;
     if (left < reserve(st, p) * 0.5) return false;
-    const fin = st.final ? 2 : 1;
-    let gainV = VISIT * (mine + theirs) * fin * t * 2 * AI_DUEL.buyout;
-    if (completes) gainV += 250;
-    if (breaks) gainV += completeRegions(st, from) >= DUEL.monopoly - 1 ? 1500 : 200;
+    // a deed earns only while the opponent still has turns to land on it; with none left a buyout is a pure loss
+    const ot = oppTurns(st, p);
+    if (ot <= 0) return false;
+    const fin = st.final ? 2 : 1, horizon = Math.min(1, ot / 3);
+    let gainV = VISIT * (mine * ot + theirs * Math.max(0, t - 1)) * fin * 2 * AI_DUEL.buyout;
+    if (completes) gainV += 250 * horizon;
+    if (breaks) gainV += (completeRegions(st, from) >= DUEL.monopoly - 1 ? 1500 : 200) * horizon;
     // relative worth: we swap cash for a deed worth less than we pay
     return gainV > 2 * (DUEL.buyout - 1) * invested(st, i) + 40;
   }
@@ -1066,11 +1119,14 @@ const ZB = (() => {
     if (w.k === 'buy') {
       const s = SPACES[w.i], left = p.cash - s.p, res = reserve(st, p);
       const k = s.t === 'park' ? countParks(st, p.id) : countRegion(st, p.id, s.g);
+      if (winsByOwning(st, p, w.i)) return { type: 'buy', yes: true };
       return { type: 'buy', yes: left >= res || (k >= 1 && left >= res * 0.4) };
     }
     if (w.k === 'up') return { type: 'up', yes: p.cash - w.cost >= reserve(st, p) * RULES.aiUp };
     if (w.k === 'fly') {
       const res = reserve(st, p);
+      const win = w.opts.find((i) => st.owner[i] < 0 && p.cash >= SPACES[i].p && winsByOwning(st, p, i));
+      if (win !== undefined) return { type: 'fly', to: win };
       let best = null, bs = 0;
       for (const i of w.opts) {
         const s = SPACES[i];
@@ -1126,7 +1182,7 @@ const ZB = (() => {
   return {
     N, RULES, LEVELS, REGIONS, SPACES, CHANCE, FATE, WHEEL, QUIZ, QUIZ_PRIZE, HILO, VEGAS, FUN, cellPos, ownable, newGame, begin, act, ai, snap,
     toll, cityToll, upCost, invested, sellValue, owned, liquid, worth, countRegion, countParks, regionSize, setRandom,
-    parkFee, finalRounds, DUEL, BOUNTIES, WHEEL_DUEL, wheelOf, buyoutCost, raidOpts, AI_DUEL, rollOutlook,
+    parkFee, finalRounds, deckSize, DUEL, BOUNTIES, WHEEL_DUEL, wheelOf, buyoutCost, raidOpts, AI_DUEL, rollOutlook,
   };
 })();
 if (typeof module !== 'undefined') module.exports = ZB;
