@@ -1010,6 +1010,11 @@
         signSpace(e.i, s, `${who(e.o)} 的防护罩挡住了拆迁队。`);
         await pause(1300);
         break;
+      case 'raid-call':
+        say(`${who(p)} 不飞了，叫来拆迁队！`);
+        fx('sfx', 'alarm');
+        await upTo(fx('banner', '叫拆迁队!', { tone: 'red', sub: `${SEATS[p].name}要拆对手一座城市`, ms: 800 }), 850);
+        break;
       case 'raid-miss':
         say(`${who(p)} 叫来拆迁队，可对手没有城市可拆，改领 ${money(e.amt)}。`);
         await gainFx(p, e.amt, s, { label: '拆迁补偿', m: s.mult > 1 ? s.mult : 0 });
