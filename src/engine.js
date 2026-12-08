@@ -386,20 +386,23 @@ const ZB = (() => {
     p.shield = Math.min(DUEL.shieldMax, p.shield + 1);
   }
   // Progress on bounty `id` for player pid; claims it when complete.
-  function progress(st, pid, id, emit, n) {
+  // noMult: the bounty was not completed by the move itself (e.g. a refill that is met on the spot).
+  function progress(st, pid, id, emit, n, noMult) {
     if (!duel(st) || st.over) return;
     const p = st.players[pid];
     if (p.out) return;
     for (let b = 0; b < st.bounties.length; b++) {
       const B = st.bounties[b];
       if (B.id !== id) continue;
+      const before = B.have[pid];
       B.have[pid] = Math.min(B.need, B.have[pid] + (n || 1));
-      if (B.have[pid] >= B.need) claim(st, pid, b, emit);
+      if (B.have[pid] >= B.need) claim(st, pid, b, emit, noMult);
+      else if (B.have[pid] > before) emit('bounty-progress', { p: pid, b, id, have: B.have[pid] });
     }
   }
-  function claim(st, pid, b, emit) {
+  function claim(st, pid, b, emit, noMult) {
     const p = st.players[pid], B = st.bounties[b], pr = Object.assign({ cash: 0, energy: 0, shield: 0, raid: 0 }, B.prize);
-    const m = multFor(st, pid), d = { p: pid, b, id: B.id, prize: pr };
+    const m = noMult ? 1 : multFor(st, pid), d = { p: pid, b, id: B.id, prize: pr };
     if (m > 1 && pr.cash && DUEL.bountyMult) { pr.cash *= m; d.m = m; } // cash won during a multiplied move is multiplied too
     if (pr.cash) p.cash += pr.cash;
     if (pr.shield) addShield(st, p);
@@ -412,7 +415,7 @@ const ZB = (() => {
     // a raid prize is played right away (or as soon as the current decision is made)
     if (pr.raid) { if (!st.wait) startRaid(st, p, emit); else st.queue.unshift({ op: 'raid', p: pid }); }
     // a fresh 'trio' can already be met
-    if (st.bounties[b].id === 'trio') checkOwn(st, emit, pid);
+    if (st.bounties[b].id === 'trio') checkOwn(st, emit, pid, true);
   }
   // A new round: bounties nobody finished for a while are swapped for fresh ones.
   function expireBounties(st, emit) {
@@ -421,18 +424,18 @@ const ZB = (() => {
       st.bounties[b] = newBounty(st);
       emit('bounty-new', { b, id: st.bounties[b].id, expired: true });
     }
-    if (st.bounties.some((B) => B.id === 'trio')) checkOwn(st, emit, st.cur);
+    if (st.bounties.some((B) => B.id === 'trio')) checkOwn(st, emit, st.cur, true);
   }
 
   // Ownership changed: the 'trio' bounty and the monopoly win.
-  function checkOwn(st, emit, first) {
+  function checkOwn(st, emit, first, noMult) {
     if (!duel(st) || st.over) return;
     const order = first === 1 ? [1, 0] : [0, 1];
     for (const pid of order) {
       if (st.players[pid].out) continue;
       if (st.bounties.some((B) => B.id === 'trio')) {
         const two = Object.keys(REGIONS).some((g) => countRegion(st, pid, g) >= 2);
-        if (two) progress(st, pid, 'trio', emit);
+        if (two) progress(st, pid, 'trio', emit, 1, noMult);
       }
     }
     for (const pid of order) {
@@ -568,6 +571,17 @@ const ZB = (() => {
 
   // Pay out a hi-lo game. In a duel the multiplier applies to the winnings only: a Vegas stake comes back as it was.
   // Returns the amount paid.
+  // What stopping now would pay (duel: stake back as it was, winnings above it × the multiplier).
+  function hiloPayout(st, p, win, stake) {
+    if (!duel(st)) return win;
+    const back = Math.min(stake, win), profit = win - back;
+    return back + profit * (profit > 0 ? multFor(st, p.id) : 1);
+  }
+  function hiloWait(st, p, c, win, step, stake) {
+    const w = { k: 'hilo', p: p.id, card: c, win, step, stake };
+    if (duel(st)) w.pay = hiloPayout(st, p, win, stake);
+    return w;
+  }
   function hiloPay(st, p, win, stake, emit) {
     if (!duel(st)) { if (win > 0) gain(st, p, win, emit, 'hilo'); return win; }
     const back = Math.min(stake, win), profit = win - back, m = multFor(st, p.id);
@@ -764,6 +778,7 @@ const ZB = (() => {
 
     after(st, op, emit) {
       const p = st.players[op.p];
+      if (duel(st)) st.mult = 1; // the move is over (a doubles re-roll chooses again)
       if (!p.out && p.skip === 0 && st.dice[0] === st.dice[1] && st.rolls < RULES.maxRolls) {
         emit('again', { p: p.id });
         st.wait = rollWait(st, p, true);
@@ -809,11 +824,35 @@ const ZB = (() => {
     return ev;
   }
 
+  // Strict shape check of a decision (online guests' actions go straight in here): anything malformed is ignored
+  // and leaves the state untouched.
+  const isInt = Number.isInteger;
+  function validAction(st, w, a) {
+    if (!a || typeof a !== 'object') return false;
+    const yes = typeof a.yes === 'boolean';
+    switch (w.k) {
+      case 'roll': return a.type === 'roll' && (!duel(st) || a.m === undefined || (isInt(a.m) && w.mults.indexOf(a.m) >= 0));
+      case 'buy': return a.type === 'buy' && yes;
+      case 'up': return a.type === 'up' && yes;
+      case 'bet': return a.type === 'bet' && yes;
+      case 'buyout': return a.type === 'buyout' && yes;
+      case 'fly': return (a.type === 'raid-call' && !!w.raid) || (a.type === 'fly' && (a.to === null || (isInt(a.to) && w.opts.indexOf(a.to) >= 0)));
+      case 'pick': return a.type === 'pick' && (a.o === 0 || a.o === 1);
+      case 'fun': return a.type === 'fun' && (a.g === 'wheel' || a.g === 'quiz' || a.g === 'hilo');
+      case 'wheel': return a.type === 'spin';
+      case 'quiz': return a.type === 'answer' && isInt(a.a) && a.a >= 0 && a.a <= 3;
+      case 'hilo': return a.type === 'hilo' && (a.g === 'stop' || a.g === 'hi' || a.g === 'lo');
+      case 'raid': return a.type === 'raid' && isInt(a.i) && w.opts.indexOf(a.i) >= 0;
+      case 'raise': return a.type === 'sell' && isInt(a.i) && a.i >= 0 && a.i < N && st.owner[a.i] === w.p;
+      default: return false;
+    }
+  }
+
   // Apply one player decision, then run until the next decision is needed.
   function act(st, a) {
     const { ev, emit } = collector(st);
     const w = st.wait;
-    if (st.over || !w || !a) return ev;
+    if (st.over || !w || !validAction(st, w, a)) return ev;
     const p = st.players[w.p];
     if (w.k === 'roll') {
       if (a.type !== 'roll') return ev;
@@ -872,7 +911,7 @@ const ZB = (() => {
       emit('fun', { p: p.id, g: a.g });
       if (a.g === 'wheel') st.wait = { k: 'wheel', p: p.id };
       else if (a.g === 'quiz') st.wait = quizWait(st, p);
-      else st.wait = { k: 'hilo', p: p.id, card: card(), win: 0, step: 0, stake: 0 };
+      else st.wait = hiloWait(st, p, card(), 0, 0, 0);
       progress(st, p.id, 'game', emit);
     } else if (w.k === 'wheel') {
       if (a.type !== 'spin') return ev;
@@ -892,7 +931,7 @@ const ZB = (() => {
       if (a.yes && p.cash >= HILO.stake) {
         p.cash -= HILO.stake;
         emit('stake', { p: p.id, amt: HILO.stake });
-        st.wait = { k: 'hilo', p: p.id, card: card(), win: HILO.stake, step: 0, stake: HILO.stake };
+        st.wait = hiloWait(st, p, card(), HILO.stake, 0, HILO.stake);
       } else emit('nobet', { p: p.id });
     } else if (w.k === 'hilo') {
       if (a.type !== 'hilo' || (a.g !== 'stop' && a.g !== 'hi' && a.g !== 'lo')) return ev;
@@ -906,10 +945,15 @@ const ZB = (() => {
         const ok = a.g === 'hi' ? next > w.card : next < w.card;
         const win = ok ? (w.win ? w.win * 2 : HILO.first) : 0, step = w.step + 1;
         const done = !ok || step >= HILO.steps;
-        emit('hilo', { p: p.id, from: w.card, to: next, g: a.g, ok, win, step, stake: w.stake, done });
-        if (!done) st.wait = { k: 'hilo', p: p.id, card: next, win, step, stake: w.stake };
+        const he = { p: p.id, from: w.card, to: next, g: a.g, ok, win, step, stake: w.stake, done };
+        if (duel(st)) {
+          if (!done) he.pay = hiloPayout(st, p, win, w.stake);
+          if (!ok && w.stake) { st.pot += w.stake; he.lost = w.stake; } // into the trip fund before the event, so its snapshot shows it
+        }
+        emit('hilo', he);
+        if (!done) st.wait = hiloWait(st, p, next, win, step, w.stake);
         else if (ok) { const paid = hiloPay(st, p, win, w.stake, emit); emit('cashout', { p: p.id, amt: paid, stake: w.stake }); }
-        else if (w.stake) st.pot += w.stake; // a lost Vegas stake goes into the trip fund
+        else if (w.stake && !duel(st)) st.pot += w.stake; // a lost Vegas stake goes into the trip fund
       }
     } else if (w.k === 'buyout') {
       if (a.type !== 'buyout') return ev;
@@ -1008,26 +1052,48 @@ const ZB = (() => {
     }
     return { ev, worst, outs, sd: Math.sqrt(Math.max(0, ev2 - ev * ev)) };
   }
-  // Turns the opponent still gets after this move (seat 0 moves first in a round).
-  const oppTurns = (st, p) => Math.max(0, st.rounds - st.round + (p.id === 0 ? 1 : 0));
+  // Turns the opponent still gets after this move (seat 0 moves first in a round; a pending skip costs one).
+  const oppTurns = (st, p) => Math.max(0, st.rounds - st.round + (p.id === 0 ? 1 : 0) - oppOf(st, p.id).skip);
+  // The opponent's last reply, as it will see it: for a lead L of ours, the chance it can still overtake us
+  // with its best multiplier (it gets its turn energy and, if behind enough, the comeback bonus).
+  function replyModel(st, p) {
+    const o = oppOf(st, p.id), cb0 = o.cb;
+    o.cb = cbWorth(st, o) < DUEL.comeback * cbWorth(st, p);
+    const outs = rollOutlook(st, o).outs;
+    o.cb = cb0;
+    const e = Math.min(DUEL.energyMax, o.energy + DUEL.energyTurn + (o.cb ? DUEL.comebackEnergy : 0));
+    const can = o.cash + liquid(st, o.id);
+    const ms = (st.round + (p.id === 0 ? 0 : 1) >= st.finalFrom ? DUEL.multsFinal : DUEL.mults).filter((m) => DUEL.multCost[m] <= e);
+    return (L) => {
+      let worst = 0;
+      for (const m of ms) {
+        let pw = 0;
+        for (const x of outs) if (m * x.out <= can && m * x.v - L > 0) pw += x.pr;
+        worst = Math.max(worst, pw);
+      }
+      return worst;
+    };
+  }
   // The last roll of our game: choose the multiplier by the chance of finishing ahead, not by money.
   function lastRollMult(st, p, w, outs) {
     const o = oppOf(st, p.id), lead = worth(st, p.id) - worth(st, o.id), can = p.cash + liquid(st, p.id);
-    let need = 0;
-    if (oppTurns(st, p) > 0) {
-      // the opponent still rolls once: keep a cushion the size of a good multiplied lap
-      const e = Math.min(DUEL.energyMax, o.energy + DUEL.energyTurn);
-      const om = w.mults.filter((m) => DUEL.multCost[m] <= e).pop() || 1;
-      need = om * RULES.lap;
-    }
-    let best = 1, bp = -1;
+    const reply = oppTurns(st, p) > 0 ? replyModel(st, p) : null;
+    let best = 1, bp = -1, top = 1;
     for (const m of w.mults) {
       if (DUEL.multCost[m] > p.energy) continue;
+      if (outs.every((x) => m * x.out <= can)) top = m;
       let pw = 0;
-      for (const x of outs) if (m * x.out <= can && lead + m * x.v > need) pw += x.pr;
+      for (const x of outs) {
+        if (m * x.out > can) continue; // bust
+        const L = lead + m * x.v;
+        pw += x.pr * (reply ? 1 - reply(L) : L > 0 ? 1 : 0);
+      }
       // a bigger multiplier only when it really raises the odds (it also raises the risk of going bust)
       if (pw > bp + 1e-9) { bp = pw; best = m; }
     }
+    // behind with no winning outcome in the model: a loss is a loss, swing as hard as we can without a modelled
+    // bankruptcy (going bust loses just the same, and ends the game early for nothing)
+    if (bp <= 1e-9 && lead < 0) return top;
     return best;
   }
   function aiMult(st, p, w) {
@@ -1119,7 +1185,7 @@ const ZB = (() => {
     if (w.k === 'buy') {
       const s = SPACES[w.i], left = p.cash - s.p, res = reserve(st, p);
       const k = s.t === 'park' ? countParks(st, p.id) : countRegion(st, p.id, s.g);
-      if (winsByOwning(st, p, w.i)) return { type: 'buy', yes: true };
+      if (winsByOwning(st, p, w.i) || winsByOwning(st, oppOf(st, p.id), w.i)) return { type: 'buy', yes: true };
       return { type: 'buy', yes: left >= res || (k >= 1 && left >= res * 0.4) };
     }
     if (w.k === 'up') return { type: 'up', yes: p.cash - w.cost >= reserve(st, p) * RULES.aiUp };
@@ -1127,6 +1193,9 @@ const ZB = (() => {
       const res = reserve(st, p);
       const win = w.opts.find((i) => st.owner[i] < 0 && p.cash >= SPACES[i].p && winsByOwning(st, p, i));
       if (win !== undefined) return { type: 'fly', to: win };
+      // a city that would give the opponent its 3rd complete region: take it first
+      const block = duel(st) && w.opts.find((i) => st.owner[i] < 0 && p.cash >= SPACES[i].p && winsByOwning(st, oppOf(st, p.id), i));
+      if (block !== undefined && block !== false) return { type: 'fly', to: block };
       let best = null, bs = 0;
       for (const i of w.opts) {
         const s = SPACES[i];
