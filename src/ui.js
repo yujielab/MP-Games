@@ -1123,7 +1123,8 @@
     clock.ring = fx('ring', el, left) || null;
     if (clock.ring && clock.ring.set) { try { clock.ring.set(left / DECIDE_MS); } catch (err) { /* fine */ } }
   }
-  function startClock(onTimeout, ms) {
+  const HOST_GRACE = 20000;
+  function startClock(onTimeout, ms, enforceMs) {
     stopClock();
     ms = ms || DECIDE_MS;
     clock.end = Date.now() + ms;
@@ -1136,7 +1137,8 @@
       if (clock.el && (sec <= 10 || clock.el.classList.contains('tclock'))) { clock.el.dataset.left = Math.max(0, sec); clock.el.classList.toggle('hurry', sec <= 5); }
       clock.last = sec;
     }, 200);
-    clock.timer = setTimeout(() => { stopClock(); onTimeout(); }, ms);
+    if (enforceMs !== 0) clock.timer = setTimeout(() => { stopClock(); onTimeout(); }, enforceMs || ms);
+    else clock.timer = setTimeout(() => { clearInterval(clock.tick); if (clock.el) clock.el.dataset.left = 0; }, ms);
   }
 
   // Decide what happens next: a person's prompt, or a computer move.
@@ -1158,14 +1160,15 @@
       if (game && !fast) gameView(w, false);
       if (w.k === 'pick') showChoice(w);
       if (isDuel()) {
-        // everyone sees the clock; the host makes the call when it runs out (a little later, so the guest's own call wins)
+        // everyone sees the clock. The guest's own device makes the call at 0; the host only steps in after a grace
+        // period (a guest may still be replaying the last moves, or may have dropped out)
         const id = run, at = net.seq;
         startClock(() => {
           if (id !== run || busy || !st || !st.wait || !amHost() || decider(st.wait.p) !== 'away' || net.seq !== at) return;
           const evs = ZB.act(st, ZB.ai(st));
           broadcast(evs);
           playEvents(evs);
-        }, DECIDE_MS + (amHost() ? 1500 : 0));
+        }, DECIDE_MS, amHost() ? DECIDE_MS + HOST_GRACE : 0);
       }
       if (amHost()) drain();
       return;
