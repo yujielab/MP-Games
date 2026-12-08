@@ -236,3 +236,57 @@ FX push early (a first usable version within the first part of the session) and 
 `public/index.html`. Do not edit this spec; put notes, decisions and deviations in `notes/<track>.md`.
 
 Commit messages: plain English, what and why.
+
+## 8. Round 2 (after review 1 — see notes/review-1.md, findings R1–R54)
+
+Everything above still holds unless changed here. Each track fixes the findings assigned to it in the orchestrator's
+message and implements these contract additions. New names below are the contract.
+
+### 8.1 Game length (R43)
+- Duel rounds: options **20 / 30 / 40**, default **30** (`ZB.DUEL.rounds = 30`, `ZB.DUEL.roundOptions = [20,30,40]`).
+  Lobby labels: 20 → 约 10 分钟 · 快速, 30 → 约 20 分钟 · 标准, 40 → 约 25 分钟 · 持久. The mode card says 约 20 分钟.
+
+### 8.2 Rules changes (ENGINE)
+- **Comeback (R46):** only from round `ceil(0.25 × rounds)` on, and only when worth < 80% of the opponent's **and** the
+  gap ≥ $600. The comeback lap part is **not** multiplied by the move multiplier or the final ×2. `lap` keeps `cb` (the
+  comeback part, unmultiplied) so the UI can say `领到旅费 $1,350（x3，含逆袭 +$300）`.
+- **Economy (R47):** make spending a real choice in duel: income from the opponent (tolls + buyouts) should be ≥ 40% of
+  all income (now 29%); AI must sometimes decline buys/upgrades when cash is tight. Levers: `DUEL.buyFactor`,
+  `DUEL.upFactor`, lap pay, bounty cash, duel toll factor. Re-tune all targets (§3) at 20/30/40.
+- **Fly corner raid (R54):** `fly.raid` is true only when the opponent owns at least one city; AI calls a raid only when
+  it beats flying by a real margin.
+- **Final phase (R48):** in the final phase, snow (阿拉斯加) and 护照过期 do not cost a turn; instead they charge
+  `DUEL.finalSnowFine` ($200, not multiplied) to the pot. The `snow` / `stuck` events then carry `fine: amt` and the
+  player keeps their next turn.
+- **Trio refills (R41):** when a slot is refilled, skip any bounty that either player already satisfies (draw again).
+- **Defender reaction 加价 (R49):** when a duel player lands on an opponent city (before the toll is charged), if the
+  owner has ≥ `DUEL.reactCost` (2⚡) energy, the engine waits for the **owner**: `wait { k:'react', p: owner, i, amt }`
+  (amt = the toll that would be charged). Action `{ type:'react', yes: boolean }`. Yes: owner pays the energy, toll ×1.5
+  (rounded to $5; applies on top of everything else; a shield still blocks it), event `react { p, i, amt }` (new toll).
+  No: event `noreact { p, i }`. `ZB.ai` answers it. Note `wait.p` is the owner, not `st.cur`.
+
+### 8.3 New engine exports (ENGINE implements, UI uses)
+- `st.stats` (duel and classic): per player `{ tollsIn, tollsOut, biggest, bounties, raids, blocks, buyouts, maxMult,
+  laps, multRolls, reacts }` kept by the engine (`biggest` = largest single cash gain of any kind). In the snapshot as
+  `stats`. `over` also carries `worth: [w0, w1…]` and in a duel `margin` (winner's worth − runner-up's).
+- `ZB.forecast(s, pid)` → for the player's next roll from snapshot or state `s`:
+  `{ stops: [{ i, p, kind, amt }], byMult: { 1: { ev, best, worst, safe, bestI, worstI }, 2: …, 3: …, 5: … } }`.
+  `stops`: the 11 reachable stops (pos+2..pos+12) with dice probability `p`, `kind` one of
+  `'toll'|'own'|'buy'|'lap'|'pot'|'card'|'fun'|'bounty'|'fly'|'snow'|'gas'|'other'`, and the x1 cash `amt` (negative =
+  pay). `byMult[m]`: expected net cash `ev`, best and worst outcome (with the stop index), `safe` = probability the move
+  does not lose money. Only multipliers in the current phase. Pure function, no RNG use.
+- `ZB.matchPoint(s, pid)` → array of city indices that would give `pid` the monopoly win if they owned it (empty if
+  none). (R45)
+- `ZB.lastRoll(s, pid)` → true when the next roll is that player's last roll of the game (incl. doubles counting as the
+  same turn). (R48)
+
+### 8.4 New FX (FX implements, UI uses)
+- `FX.toast({ title, items, tone, who })` — small non-modal card that slides in at the top, shows the opponent's (or the
+  computer's) reward compactly (`who` = player name and colour), and leaves after ~1.4 s (fast: 0.7 s). Used instead of
+  `FX.reward` for anyone who is not the person on this device (R33, R40).
+- `FX.versus({ left: { name, color, html }, right: {…}, sub })` — duel opening face-off (≈1.8 s): two badges slide in
+  from the sides, a VS slam, sub line (e.g. `30 回合 · 约 20 分钟`). (R39)
+- `FX.tally({ left: { name, color, amount }, right: {…}, margin, title })` — the end-of-game settle beat (≈1.6 s): both
+  worths count up side by side, then the margin is stamped (`险胜 $60` / `大胜 $8,320`). (R48)
+- `FX.banner` and `FX.toast` always render **above** an open reward overlay (or wait for it), never under it (R27).
+  The reward backdrop fades out with the items, not after them (R34).
