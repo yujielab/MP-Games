@@ -23,7 +23,8 @@ const ZB = (() => {
 
   // 双人对决 (duel): only used when st.mode === 'duel'. See SPEC.md §2 and notes/engine.md for the tuning.
   const DUEL = {
-    rounds: 15,
+    rounds: 25,                    // default length (the lobby offers roundOptions)
+    roundOptions: [20, 25, 30],
     startCash: 1500,
     seatBonus: 100,
     energy0: 5,                    // ⚡ at the start
@@ -36,16 +37,18 @@ const ZB = (() => {
     buyout: 1.5,                   // buyout cost = this × invested value (tuned from 2: see notes)
     raidMiss: 150,                 // a raid with nothing to hit pays this (×multiplier)
     shieldMax: 3,
-    comeback: 0.75,                // worth below this share of the opponent's → comeback
-    comebackEnergy: 1,
-    comebackLap: 250,              // tuned up from 50: it is multiplied, so a trailing player can swing for a big lap
-    finalRounds: 3,
+    comeback: 0.8,                 // worth below this share of the opponent's → comeback
+    comebackEnergy: 2,
+    comebackLapMin: 300,
+    comebackLapPerRound: 12,       // comeback lap bonus = max(min, this × rounds to $50): 300 / 300 / 350 at 20 / 25 / 30;
+                                   // it is multiplied, so a trailing player can swing for a big lap
+    finalShare: 0.15,              // final phase = this share of the rounds (3 at 20, 4 at 25, 5 at 30; at least 3)
     finalToll: 2,
     finalLap: 2,
     monopoly: 3,                   // complete regions needed for an instant win
-    bountyTtl: 4,                  // rounds a bounty stays on the board unclaimed before it is replaced
+    bountyTtl: 6,                  // rounds a bounty stays on the board unclaimed before it is replaced
     bountyMult: true,              // bounty cash claimed by the mover is multiplied by the move's multiplier
-    tollFactor: 1.25,              // duel tolls and park fees = classic × this (one opponent instead of up to three)
+    tollFactor: 1,                 // duel tolls and park fees = classic × this (1.25 suited 15 rounds; longer games snowball)
   };
 
   // Bounties: need = progress to claim; prize = { cash, energy, shield }. x is the UI text.
@@ -253,7 +256,8 @@ const ZB = (() => {
     if (duel) {
       st.mode = 'duel';
       st.rounds = cfg.rounds || DUEL.rounds;
-      st.finalFrom = Math.max(1, st.rounds - DUEL.finalRounds + 1);
+      st.finalFrom = Math.max(1, st.rounds - finalRounds(st.rounds) + 1);
+      st.comebackLap = Math.max(DUEL.comebackLapMin, Math.round((DUEL.comebackLapPerRound * st.rounds) / 50) * 50);
       st.final = false;
       st.mult = 1;
       for (const p of players) { p.energy = DUEL.energy0; p.cb = false; p.prem = 0; }
@@ -263,6 +267,8 @@ const ZB = (() => {
     }
     return st;
   }
+
+  const finalRounds = (rounds) => Math.max(3, Math.round(rounds * DUEL.finalShare));
 
   function newBounty(st) {
     const d = st.decks.bounty, onBoard = st.bounties.map((b) => b.id);
@@ -283,7 +289,7 @@ const ZB = (() => {
       owner: st.owner.slice(), level: st.level.slice(), pot: st.pot, cur: st.cur, round: st.round,
     };
     if (st.mode === 'duel') {
-      s.mode = st.mode; s.final = st.final; s.mult = st.mult; s.rounds = st.rounds; s.finalFrom = st.finalFrom;
+      s.mode = st.mode; s.final = st.final; s.mult = st.mult; s.rounds = st.rounds; s.finalFrom = st.finalFrom; s.comebackLap = st.comebackLap;
       s.energy = st.players.map((p) => p.energy);
       s.bounties = st.bounties.map((b) => ({ id: b.id, need: b.need, have: b.have.slice(), prize: Object.assign({}, b.prize), ttl: b.ttl }));
     }
@@ -616,7 +622,7 @@ const ZB = (() => {
       if (lap) {
         const d = { p: p.id, amt: RULES.lap };
         if (duel(st)) {
-          if (p.cb) { d.amt += DUEL.comebackLap; d.cb = DUEL.comebackLap; }
+          if (p.cb) { d.amt += st.comebackLap; d.cb = st.comebackLap; }
           if (st.final) { d.amt *= DUEL.finalLap; d.x = DUEL.finalLap; }
           const m = multFor(st, p.id);
           if (m > 1) { d.amt *= m; d.m = m; }
@@ -954,7 +960,7 @@ const ZB = (() => {
     }
   }
   function lapValue(st, p) {
-    let v = RULES.lap + (p.cb ? DUEL.comebackLap : 0);
+    let v = RULES.lap + (p.cb ? st.comebackLap : 0);
     if (st.final) v *= DUEL.finalLap;
     return v;
   }
@@ -1120,7 +1126,7 @@ const ZB = (() => {
   return {
     N, RULES, LEVELS, REGIONS, SPACES, CHANCE, FATE, WHEEL, QUIZ, QUIZ_PRIZE, HILO, VEGAS, FUN, cellPos, ownable, newGame, begin, act, ai, snap,
     toll, cityToll, upCost, invested, sellValue, owned, liquid, worth, countRegion, countParks, regionSize, setRandom,
-    parkFee, DUEL, BOUNTIES, WHEEL_DUEL, wheelOf, buyoutCost, raidOpts, AI_DUEL, rollOutlook,
+    parkFee, finalRounds, DUEL, BOUNTIES, WHEEL_DUEL, wheelOf, buyoutCost, raidOpts, AI_DUEL, rollOutlook,
   };
 })();
 if (typeof module !== 'undefined') module.exports = ZB;

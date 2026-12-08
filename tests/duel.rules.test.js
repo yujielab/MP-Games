@@ -15,7 +15,11 @@ function game(opts) {
   queue = [];
   const st = ZB.newGame({ mode: 'duel', players: [{ name: 'A' }, { name: 'B' }], rounds: opts.rounds });
   if (opts.setup) opts.setup(st);
+  // scripted setups make one player richer; only the comeback test wants the comeback rule
+  const cb = D.comeback;
+  if (!opts.comeback) D.comeback = 0;
   const evs = ZB.begin(st);
+  D.comeback = cb;
   return { st, evs };
 }
 const types = (evs) => evs.map((e) => e.t);
@@ -29,8 +33,10 @@ console.log('duel rules:');
 test('new duel: state, snapshot, first turn', () => {
   const { st, evs } = game();
   assert.strictEqual(st.mode, 'duel');
-  assert.strictEqual(st.rounds, 15);
-  assert.strictEqual(st.finalFrom, 13);
+  assert.strictEqual(st.rounds, 25);
+  assert.strictEqual(st.finalFrom, 22);
+  assert.strictEqual(st.comebackLap, 300);
+  for (const [r, f] of [[20, 18], [30, 26], [12, 10]]) assert.strictEqual(ZB.newGame({ mode: 'duel', rounds: r, players: [{ name: 'a' }, { name: 'b' }] }).finalFrom, f);
   assert.deepStrictEqual(types(evs), ['turn', 'potup', 'energy']);
   assert.strictEqual(find(evs, 'potup').amt, D.potUp);
   assert.deepStrictEqual(find(evs, 'energy'), Object.assign({ t: 'energy', p: 0, amt: 2, n: 7, why: 'turn' }, { s: find(evs, 'energy').s }));
@@ -139,20 +145,20 @@ test('fly corner: raid option; raid-call with nothing to hit → raid-miss ×mul
   assert.strictEqual(ZB.ai(g.st).i, 12);
 });
 
-test('lap: multiplier, final ×2, comeback +$250 and +1⚡', () => {
+test('lap: multiplier, final ×2, comeback lap bonus and energy', () => {
   // rounds 3 → final from round 1
-  const { st, evs } = game({ rounds: 3, setup: (st) => { st.players[0].pos = 26; st.players[1].cash = 9000; } });
+  const { st, evs } = game({ rounds: 3, comeback: true, setup: (st) => { st.players[0].pos = 26; st.players[1].cash = 9000; } });
   assert.strictEqual(evs[0].t, 'final');
   assert.strictEqual(st.final, true);
   assert.deepStrictEqual(st.wait.mults, [1, 2, 3, 5]);
   const cb = evs.find((e) => e.t === 'energy' && e.why === 'comeback');
-  assert.ok(cb && cb.amt === 1, 'comeback energy');
+  assert.ok(cb && cb.amt === D.comebackEnergy, 'comeback energy');
   dice(2, 3);
   const ev = ZB.act(st, { type: 'roll', m: 5 });
   assert.strictEqual(find(ev, 'mult').m, 5);
   const lap = find(ev, 'lap');
-  assert.strictEqual(lap.amt, (ZB.RULES.lap + D.comebackLap) * D.finalLap * 5);
-  assert.deepStrictEqual([lap.m, lap.x, lap.cb], [5, 2, D.comebackLap]);
+  assert.strictEqual(lap.amt, (ZB.RULES.lap + st.comebackLap) * D.finalLap * 5);
+  assert.deepStrictEqual([lap.m, lap.x, lap.cb], [5, 2, st.comebackLap]);
 });
 
 test('final phase: tolls ×2 and the final event once', () => {
