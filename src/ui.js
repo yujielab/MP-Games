@@ -219,7 +219,7 @@
       if (st && !st.over && !s.out[p]) s.owner.forEach((o, i) => { if (o >= 0 && o !== p && !s.out[o]) worst = Math.max(worst, ZB.toll(s, i) * (s.final ? FT() : 1)); });
       c.classList.toggle('low', worst > 0 && now < worst && !s.out[p]);
       c.classList.toggle('out', s.out[p]);
-      c.setAttribute('aria-label', `${SEATS[p].name}，${s.out[p] ? '已破产' : `现金 ${money(now)}，${mine.length} 处产业${n ? `，${n} 张会员卡` : ''}`}`);
+      c.setAttribute('aria-label', `${SEATS[p].name}，${s.out[p] ? '已破产' : `现金 ${money(now)}，${mine.length} 处产业${n ? (isDuel() ? `，${n} 个防护罩` : `，${n} 张会员卡`) : ''}`}`);
     });
     seatTokens(s);
     if (duelView) renderDuel(s);
@@ -387,9 +387,7 @@
     void board.offsetWidth;
     board.classList.add('sweep');
     clearTimeout(sweepTimer);
-    // ?debug: a read-only look at the replay state, for automated tests
-  if (/[?&]debug\b/.test(location.search)) window.__zbui = () => ({ busy, run, seq: net.seq, queue: net.queue.length, inbox: net.inbox.length, host: amHost(), wait: st && st.wait, round: st && st.round, clock: clock.end ? clock.end - Date.now() : 0, ev: curEv, evFor: Date.now() - curAt, sheet: !sheet.hidden && sheetBody.textContent.slice(0, 30), fx: Array.from(document.querySelectorAll('[class^="fx-"]')).map((x) => x.className).slice(0, 6) });
-  sweepTimer = setTimeout(() => board.classList.remove('sweep'), 1700);
+    sweepTimer = setTimeout(() => board.classList.remove('sweep'), 1700);
   }
 
   function say(html) {
@@ -1184,7 +1182,9 @@
   // the ring goes round whatever is the main control right now (it moves when the buttons are redrawn)
   function clockTarget() {
     if (!sheet.hidden && sheet.dataset.modal) {
-      const b = sheetBody.querySelector('.btn.main:not(:disabled)') || sheetBody.querySelector('.btn:not(:disabled)');
+      let pre = null;
+      if (st && st.wait && st.wait.k === 'raise') { try { const a = timeoutAct(st); if (a && a.i != null) pre = sheetBody.querySelector(`[data-sell="${a.i}"]`); } catch (err) { pre = null; } }
+      const b = pre || sheetBody.querySelector('.btn.main:not(:disabled)') || sheetBody.querySelector('.btn:not(:disabled)');
       if (b) return b;
     }
     return btns.querySelector('.go') || btns.querySelector('.btn.main') || btns.querySelector('.btn') || btns.querySelector('.wait');
@@ -1593,9 +1593,14 @@
         facts: `<span>可选 <b>${pick ? pick.opts.length : 0}</b> 座</span>` });
       return;
     }
-    const o = s.owner[i], lv = s.level[i], sh = (s.shield && s.shield[o]) || 0;
-    const b = { owner: s.owner, level: s.level };
-    signSpace(i, s, sh ? `${who(o)} 有 ${sh} 个防护罩，这次拆迁会被挡下，但会用掉一个。` : lv > 0 ? `拆掉一层：${LEVELS[lv]}变成${LEVELS[lv - 1]}，过路费从 ${money(ZB.toll(b, i))} 降到 ${money(ZB.cityToll(SPACES[i].p, lv - 1, ZB.countRegion(b, o, SPACES[i].g), s))}。` : `这里只是地皮，拆了地契就回到银行，${who(o)} 少一处产业。`);
+    const o = s.owner[i], lv = s.level[i], sh = (s.shield && s.shield[o]) || 0, sp = SPACES[i];
+    const b = { owner: s.owner, level: s.level, mode: s.mode };
+    const after = lv > 0 ? ZB.cityToll(sp.p, lv - 1, ZB.countRegion(b, o, sp.g), s) : 0;
+    // the short line says what happens; the numbers sit in the facts row, which is never cut off
+    const text = sh ? `${who(o)} 有防护罩，这次会被挡下（用掉一个）。` : lv > 0 ? `拆掉一层：${LEVELS[lv]}变成${LEVELS[lv - 1]}。` : `只是地皮：拆了地契回到银行。`;
+    const facts = sh ? `<span>防护罩 <b>${sh}</b> → <b>${sh - 1}</b></span>`
+      : lv > 0 ? `<span>过路费 <b>${money(ZB.toll(s, i))}</b> → <b>${money(after)}</b></span>` : `<span>${who(o)} 少一处产业</span>`;
+    setSign({ kind: 'place', g: `var(--${sp.g})`, tab: '拆迁队', title: sp.n, en: english(i), text, facts, pic: i });
   }
   // 加价 (R49): the owner may raise the toll the mover is about to pay
   function signReact(w, s) {
@@ -1614,11 +1619,10 @@
     const mine = ZB.countRegion({ owner: after }, p, sp.g), size = ZB.regionSize(sp.g);
     const full = Object.keys(REGIONS).filter((g) => ZB.countRegion({ owner: after }, p, g) === ZB.regionSize(g)).length;
     const b2 = { owner: after, level: s.level };
-    let text = (winsWith(s, p, i) ? '<b class="win">收购这里就垄断获胜!</b> ' : '') + `花 ${money(w.cost)} 把${who(o)}的${LEVELS[lv]}买过来，建筑保留，钱给${who(o)}。买下后你在${REGIONS[sp.g].n}有 ${mine}/${size} 座城市，这里的过路费变成 ${money(ZB.toll(b2, i))}。`;
-    if (mine === size) text += ` <b>凑齐整个${REGIONS[sp.g].n}！</b>`;
-    if (full >= 2) text += ` 你已经垄断 ${full} 个地区，再拿下 ${3 - full} 个就直接获胜。`;
-    setSign({ kind: 'place', g: `var(--${sp.g})`, tab: '强行收购', title: sp.n, en: english(i), text, pic: i,
-      facts: `<span>收购价 <b>${money(w.cost)}</b></span><span>你的现金 <b>${money(s.cash[p])}</b></span>` });
+    const text = (winsWith(s, p, i) ? '<b class="win">收购这里就垄断获胜!</b> ' : '') + `买下${who(o)}的${LEVELS[lv]}，建筑保留，钱给${who(o)}。`;
+    const facts = `<span>收购价 <b>${money(w.cost)}</b></span><span>${REGIONS[sp.g].n} <b>${mine}/${size}</b>${mine === size ? ' 凑齐!' : ''}</span>`
+      + `<span>过路费 → <b>${money(ZB.toll(Object.assign({}, s, b2), i))}</b></span>${full >= 2 ? `<span>垄断 <b>${full}/3</b></span>` : ''}<span>现金 <b>${money(s.cash[p])}</b></span>`;
+    setSign({ kind: 'place', g: `var(--${sp.g})`, tab: '强行收购', title: sp.n, en: english(i), text, pic: i, facts });
     here(i);
   }
 
@@ -2484,6 +2488,8 @@
   }
 
   sweepTimer = setTimeout(() => board.classList.remove('sweep'), 1700); // the page arrives with the opening sweep already running
+  // ?debug: a read-only look at the replay state, for automated tests
+  if (/[?&]debug\b/.test(location.search)) window.__zbui = () => ({ busy, run, seq: net.seq, queue: net.queue.length, inbox: net.inbox.length, host: amHost(), wait: st && st.wait, round: st && st.round, clock: clock.end ? clock.end - Date.now() : 0, ev: curEv, evFor: Date.now() - curAt, sheet: !sheet.hidden && sheetBody.textContent.slice(0, 30), fx: Array.from(document.querySelectorAll('[class^="fx-"]')).map((x) => x.className).slice(0, 6) });
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => (st && !st.over ? { st, fast, cfg } : { cfg }));
   const boot = (d) => {

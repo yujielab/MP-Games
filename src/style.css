@@ -734,3 +734,15 @@ b.win{display:inline-block;padding:0 .3em;border-radius:.3em;background:var(--ba
 /* the cards and controls may be wider than the board on a narrow, short phone */
 @container app (max-width:899px){.frame{width:min(100cqw,max(calc(var(--a) * 13.77 - 24px),min(100cqw,480px)))}}
 @supports not (width:1cqw){.frame{width:min(calc(100vw - 32px),max(calc(var(--a) * 13.77 - 24px),min(calc(100vw - 32px),480px)))}}
+/* round 3: GO breaks out of the bar only as far as the gap above it, so it never covers the card */
+.go{--sz:5.05em;margin:-.4em 0 -.45em}
+.frame[data-duel="1"][data-mode="play"] .sign{padding-bottom:.5em}
+@container app (min-aspect-ratio:5/4) and (min-width:900px) and (min-height:560px){.go{margin-top:-.55em}}
+/* round 3: an 11 px floor everywhere on the phone */
+@container app (max-height:500px){.mp-o{display:none}}
+.modes small{font-size:max(11px,.9em)}
+.vs-pot b{font-size:max(11px,.95em)}
+.bty .bt{font-size:max(11px,1em)}
+.mp-c .zh{font-size:max(11px,.95em)}
+.sign .fcl{font-size:max(11px,.95em)}
+.fct{font-size:max(11px,.82em)}
