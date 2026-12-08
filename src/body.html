@@ -8,6 +8,7 @@
 <div class="round" id="round"><small>回合</small><b><span id="rn">1</span><i id="rt"></i></b><span class="prog" id="prog"><i></i></span></div>
 <div class="tools">
   <button type="button" class="tool" id="t-stops" aria-label="看全部站点"><svg class="ico" viewBox="0 0 512 512" aria-hidden="true"><path d="M48 144a48 48 0 1 0 0-96 48 48 0 1 0 0 96zM192 64c-17.7 0-32 14.3-32 32s14.3 32 32 32l288 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L192 64zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32l288 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-288 0zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32l288 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-288 0zM48 464a48 48 0 1 0 0-96 48 48 0 1 0 0 96zM96 256a48 48 0 1 0 -96 0 48 48 0 1 0 96 0z"/></svg></button>
+  <button type="button" class="tool" id="t-mute" aria-label="关掉声音" aria-pressed="false"><svg class="ico on" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4.2v14.4L7 15H3z"/><path d="M15.5 8.6a4.8 4.8 0 0 1 0 6.8M18.3 5.8a8.8 8.8 0 0 1 0 12.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><svg class="ico off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4.2v14.4L7 15H3z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
   <button type="button" class="tool" id="t-speed" aria-label="让电脑走快一点" aria-pressed="false"><svg class="ico" viewBox="0 0 512 512" aria-hidden="true"><path d="M19.8 477.6c12 5 25.7 2.2 34.9-6.9L224 301.3 224 448c0 12.9 7.8 24.6 19.8 29.6s25.7 2.2 34.9-6.9L448 301.3 448 448c0 17.7 14.3 32 32 32s32-14.3 32-32l0-384c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 146.7-169.4-169.4c-9.2-9.2-22.9-11.9-34.9-6.9S224 51.1 224 64L224 210.7 54.6 41.4c-9.2-9.2-22.9-11.9-34.9-6.9S0 51.1 0 64L0 448c0 12.9 7.8 24.6 19.8 29.6z"/></svg></button>
   <button type="button" class="tool" id="t-menu" aria-label="菜单"><svg class="ico" viewBox="0 0 448 512" aria-hidden="true"><path d="M0 96C0 78.3 14.3 64 32 64l384 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 128C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32l384 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 288c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32L32 448c-17.7 0-32-14.3-32-32s14.3-32 32-32l384 0c17.7 0 32 14.3 32 32z"/></svg></button>
 </div>
@@ -56,17 +57,35 @@
 </main>
 
 <section class="zone" id="zone">
+  <div class="bounties" id="bounties" hidden aria-label="悬赏"></div>
   <div class="post" id="post" hidden></div>
-  <div class="setup" id="lobby">
+  <div class="setup" id="lobby" data-mode="classic">
     <div class="strip" aria-hidden="true"><span class="pv"><svg class="art" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#pic29"/></svg><b>纽约</b></span><span class="pv"><svg class="art" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#pic21"/></svg><b>旧金山</b></span></div>
-    <div class="opt"><span id="lab-n">几个人玩</span>
+    <div class="modes" role="radiogroup" aria-label="玩法">
+      <label><input type="radio" name="mode" id="m-classic" value="classic" checked><span><b>经典</b><small>2–4 人 · 慢慢经营</small></span></label>
+      <label><input type="radio" name="mode" id="m-duel" value="duel"><span><b>双人对决</b><small>1 对 1 · 约 20 分钟</small></span></label>
+    </div>
+    <div class="opt duel-only"><span id="lab-o">对手</span>
+      <div class="seg" role="radiogroup" aria-labelledby="lab-o">
+        <label><input type="radio" name="o" id="o-ai" value="ai" checked><span class="zh">电脑</span></label>
+        <label><input type="radio" name="o" id="o-hot" value="hot"><span class="zh">同屏好友</span></label>
+      </div>
+    </div>
+    <div class="opt duel-only"><span id="lab-d">玩几回合</span>
+      <div class="seg" role="radiogroup" aria-labelledby="lab-d">
+        <label><input type="radio" name="d" id="d12" value="12"><span>12</span></label>
+        <label><input type="radio" name="d" id="d15" value="15" checked><span>15</span></label>
+        <label><input type="radio" name="d" id="d20" value="20"><span>20</span></label>
+      </div>
+    </div>
+    <div class="opt classic-only"><span id="lab-n">几个人玩</span>
       <div class="seg" role="radiogroup" aria-labelledby="lab-n">
         <label><input type="radio" name="n" id="n2" value="2"><span>2</span></label>
         <label><input type="radio" name="n" id="n3" value="3" checked><span>3</span></label>
         <label><input type="radio" name="n" id="n4" value="4"><span>4</span></label>
       </div>
     </div>
-    <div class="opt"><span id="lab-h">真人玩家</span>
+    <div class="opt classic-only"><span id="lab-h">真人玩家</span>
       <div class="seg" role="radiogroup" aria-labelledby="lab-h">
         <label><input type="radio" name="h" id="h1" value="1" checked><span>1</span></label>
         <label><input type="radio" name="h" id="h2" value="2"><span>2</span></label>
@@ -74,7 +93,7 @@
         <label><input type="radio" name="h" id="h4" value="4" disabled><span>4</span></label>
       </div>
     </div>
-    <div class="opt"><span id="lab-r">玩几回合</span>
+    <div class="opt classic-only"><span id="lab-r">玩几回合</span>
       <div class="seg" role="radiogroup" aria-labelledby="lab-r">
         <label><input type="radio" name="r" id="r20" value="20"><span>20</span></label>
         <label><input type="radio" name="r" id="r30" value="30" checked><span>30</span></label>
@@ -128,4 +147,17 @@
   <h4>怎么算赢</h4>
   <p>回合用完时，现金加产业总值最高的人获胜。别人都破产了，剩下的人直接获胜。选“不限”时最多玩 200 回合。</p>
   <p class="fine">每一格上印着这一站的图片。买下以后，格子边框变成主人的颜色，地上盖起一栋屋顶是主人颜色的房子，公园里是一座小木屋。点任何一格可以看它的大图、售价和过路费，点上方的玩家可以看他的产业。</p>
+  <h3 class="duel-h">双人对决</h3>
+  <p>两个人一对一，默认 15 回合，大约 20 分钟。基本玩法和经典模式一样，另外多了这些：</p>
+  <ul class="rows guide duel-guide">
+    <li style="--g:var(--yellow)"><span class="gi">⚡</span><span class="nm">能量与倍率<small>开局 5 点能量，每回合 +2，最多 12。掷骰子前选倍率：x1 免费，x2 花 2 点，x3 花 4 点，决胜时刻还有 x5（7 点）。这一步里你收到和付出的钱都乘上倍率：过路费、奖金、罚款、起点旅费、旅行基金都算。买地和升级不算。</small></span></li>
+    <li style="--g:var(--sw)"><span class="gi">★</span><span class="nm">悬赏<small>棋盘上方总有三张悬赏，两人比谁先完成。先完成的人立刻领奖：现金、能量或防护罩，然后换上一张新的。</small></span></li>
+    <li style="--g:var(--pac)"><span class="gi">⛨</span><span class="nm">防护罩<small>最多 3 个，挡下下一次过路费或者下一次拆迁。来自机会卡、转盘和悬赏。</small></span></li>
+    <li style="--g:var(--fate)"><span class="gi">✸</span><span class="nm">拆迁队<small>选对手的一座城市：有建筑就拆掉一层，空地就收回银行。对手有防护罩会挡掉。来源：机会卡“拆迁队”、转盘，停在航天中心时也可以不飞，改叫拆迁队。</small></span></li>
+    <li style="--g:var(--mid)"><span class="gi">⇄</span><span class="nm">强行收购<small>在对手的城市付完过路费后，如果钱够，可以花投入总额的两倍把它买过来，建筑保留。城市地标买不走。</small></span></li>
+    <li style="--g:var(--gold)"><span class="gi">$</span><span class="nm">旅行基金<small>每回合自动涨 $20，停在夏威夷就全部领走。</small></span></li>
+    <li style="--g:var(--bad)"><span class="gi">!</span><span class="nm">决胜时刻<small>最后 3 回合：过路费和起点旅费翻倍，开放 x5 倍率。</small></span></li>
+    <li style="--g:var(--good)"><span class="gi">↑</span><span class="nm">逆袭<small>身家不到对手的 75% 时，每回合多得 1 点能量，经过起点多领 $50。</small></span></li>
+  </ul>
+  <p><b>怎么赢：</b>对手破产；或者同时拥有某 3 个地区的全部城市（垄断），立刻获胜；否则回合用完时身家（现金加产业）高的人赢。</p>
 </template>

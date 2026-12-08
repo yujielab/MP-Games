@@ -42,9 +42,23 @@
 
   let st = null;      // engine state; null while the lobby is showing
   let view = null;    // the snapshot currently drawn
-  let cfg = { n: 3, humans: 1, rounds: 30 };
+  let cfg = { mode: 'classic', n: 3, humans: 1, rounds: 30, opp: 'ai', drounds: 15 };
   let fast = false, busy = false, run = 0, pick = null, chips = [], history = [], lastFocus = null, signKey = '', sweepTimer = 0;
+  let duelView = false; // the board is dressed for a duel (in a duel game, or the lobby has duel picked)
+  let stats = null;     // what happened this game, for the victory screen
   const pause = (ms) => raw(fast ? ms * 0.35 : ms);
+  const isDuel = () => !!(st && st.mode === 'duel');
+  // an effect may run long; the game only waits for it so long
+  const upTo = (pr, ms) => Promise.race([Promise.resolve(pr).catch(() => {}), raw(fast ? ms * 0.5 : ms)]);
+  // FX is another layer: any call to it must never stop the game
+  const fx = (name, ...args) => { try { const f = window.FX && FX[name]; return f ? f.apply(FX, args) : undefined; } catch (err) { return undefined; } };
+  const SVG = {
+    bolt: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.6 1.8L4.2 13.6h6.3l-1.2 8.6 9.6-12.3h-6.4z"/></svg>',
+    shield: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6l8.6 3.1v6.4c0 5.4-3.6 9.6-8.6 11.3C7 20.7 3.4 16.5 3.4 11.1V4.7z"/><path d="M12 6.6l1.5 3.1 3.4.4-2.5 2.3.7 3.4-3.1-1.7-3 1.7.6-3.4-2.5-2.3 3.4-.4z" fill="#fff"/></svg>',
+    raid: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5h2v9.2h-2z"/><path d="M4.6 3.4l13.2 2.8-.4 2-13.2-2.8z"/><path d="M15.9 7.2v4" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="15.9" cy="15.3" r="4.6"/><path d="M2 21.5h9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    swap: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    rocket: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c3.6 2.6 5 6.4 4.6 11.2l2.6 3.6-1.2 3.6-3.4-2.2H9.4L6 19.9l-1.2-3.6 2.6-3.6C7 7.9 8.4 4.1 12 1.5z"/><circle cx="12" cy="9" r="1.9" fill="#fff"/><path d="M10.6 19.4h2.8L12 23z"/></svg>',
+  };
 
   const frame = $('frame'), board = $('board'), crew = $('crew'), lobby = $('lobby'), post = $('post');
   const cells = Array.from(board.querySelectorAll('.cell'));
@@ -61,12 +75,31 @@
   const pitchHTML = logEl.innerHTML;
   const setFast = (on) => {
     fast = on;
+    fx('setFast', !!on);
     speedBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
     speedBtn.setAttribute('aria-label', on ? '让电脑恢复正常速度' : '让电脑走快一点');
   };
 
   // ------------------------------------------------------------------ drawing
-  function buildCrew(list) {
+  function buildCrew(list, duel) {
+    duelView = !!duel;
+    frame.dataset.duel = duel ? '1' : '';
+    crew.classList.toggle('duel', duelView);
+    if (duel) {
+      // two players face each other across the round counter, with the tug-of-war of their worth underneath
+      const panel = (pl, p) => `<button type="button" class="chip dp${p ? ' r' : ''}" data-p="${p}" style="--pc:var(--p${p});--pd:var(--p${p}d)">`
+        + `<span class="dtop">${badge(p)}<span class="who">${SEATS[p].name}${pl.ai ? ico('robot') : ''}<span class="ice" hidden>${ico('snowflake')}</span></span></span>`
+        + `<span class="cash"></span>`
+        + `<span class="dstat"><span class="en" title="能量">${SVG.bolt}<span class="pips">${'<i></i>'.repeat(12)}</span><em>0</em></span>`
+        + `<span class="shd" title="防护罩">${'<i>' + SVG.shield + '</i>'}${'<i>' + SVG.shield + '</i>'}${'<i>' + SVG.shield + '</i>'}</span></span>`
+        + `<span class="tix" hidden><i></i></span><span class="hold"></span></button>`;
+      crew.innerHTML = panel(list[0], 0)
+        + `<div class="vs" id="vs" aria-live="polite"><small class="vs-l">第</small><b class="vs-n"><span>1</span><i></i></b><small class="vs-r">回合</small><span class="vs-pot"><i>基金</i><b>$0</b></span></div>`
+        + panel(list[1], 1)
+        + `<div class="tug" id="tug" aria-hidden="true"><i class="tl"></i><i class="tr"></i><span class="knot"><b></b></span></div>`;
+      chips = Array.from(crew.querySelectorAll('.chip'));
+      return;
+    }
     crew.innerHTML = list.map((pl, p) =>
       `<button type="button" class="chip" data-p="${p}" style="--pc:var(--p${p})">${badge(p)}<span class="who">${SEATS[p].name}<span class="ice" hidden>${ico('snowflake')}</span><span class="tix" hidden>${ico('ticket')}<i></i></span>${pl.ai ? ico('robot') : ''}</span><span class="cash"></span><span class="hold"></span></button>`).join('');
     chips = Array.from(crew.children);
@@ -175,6 +208,49 @@
       c.setAttribute('aria-label', `${SEATS[p].name}，${s.out[p] ? '已破产' : `现金 ${money(now)}，${mine.length} 处产业${n ? `，${n} 张会员卡` : ''}`}`);
     });
     seatTokens(s);
+    if (duelView) renderDuel(s);
+  }
+
+  // worth from a snapshot: cash plus what was paid for the land and the buildings on it
+  const worthOf = (s, p) => s.cash[p] + s.owner.reduce((a, o, i) => a + (o === p ? ZB.invested(s, i) : 0), 0);
+
+  function renderDuel(s) {
+    chips.forEach((c, p) => {
+      const en = (s.energy && s.energy[p]) || 0, sh = (s.shield && s.shield[p]) || 0;
+      const box = c.querySelector('.en'), was = +(box.dataset.v || 0);
+      Array.from(box.querySelectorAll('.pips i')).forEach((pip, k) => {
+        const on = k < en;
+        if (on && !pip.classList.contains('on') && was !== undefined && box.dataset.v !== undefined) {
+          pip.style.animationDelay = `${(k - was) * 45}ms`;
+          pip.classList.add('new');
+          setTimeout(() => pip.classList.remove('new'), 700 + (k - was) * 45);
+        }
+        pip.classList.toggle('on', on);
+      });
+      box.querySelector('em').textContent = en;
+      if (box.dataset.v !== undefined && en < was && !reduced) flash(box, 'spent');
+      box.dataset.v = en;
+      const shd = c.querySelector('.shd');
+      Array.from(shd.children).forEach((x, k) => x.classList.toggle('on', k < sh));
+      shd.dataset.n = sh;
+      c.querySelector('.tix').hidden = true;
+    });
+    // tug of war: each side's share of the two players' worth
+    const a = Math.max(0, worthOf(s, 0)), b = Math.max(0, worthOf(s, 1)), k = a + b > 0 ? a / (a + b) : 0.5;
+    const tug = $('tug');
+    if (tug) {
+      tug.style.setProperty('--k', (Math.min(0.94, Math.max(0.06, k)) * 100).toFixed(1) + '%');
+      tug.dataset.lead = Math.abs(a - b) < 1 ? '' : a > b ? '0' : '1';
+      tug.querySelector('.knot b').textContent = a === b ? '平' : money(Math.abs(a - b));
+    }
+    const vs = $('vs');
+    if (vs && s.pot !== undefined) {
+      const pb = vs.querySelector('.vs-pot b'), was = pb.dataset.v === undefined ? null : +pb.dataset.v;
+      if (was === null) pb.textContent = money(s.pot);
+      else if (was !== s.pot) { tween(pb, was, s.pot); flash(vs.querySelector('.vs-pot'), s.pot > was ? 'up' : 'down'); }
+      pb.dataset.v = s.pot;
+    }
+    renderBounties(s);
   }
 
   function setRound(s) {
@@ -183,6 +259,74 @@
     roundEl.setAttribute('aria-label', `第 ${s.round} 回合` + (st.rounds ? `，共 ${st.rounds} 回合` : ''));
     prog.hidden = !st.rounds;
     if (st.rounds) prog.firstElementChild.style.transform = `scaleX(${Math.min(1, s.round / st.rounds)})`;
+    const vs = $('vs');
+    if (vs && duelView) {
+      const fin = !!(s.final || st.final);
+      frame.dataset.final = fin ? '1' : '';
+      vs.classList.toggle('fin', fin);
+      const left = Math.max(0, st.rounds - s.round + 1);
+      vs.querySelector('.vs-l').textContent = fin ? '决胜时刻' : '第';
+      vs.querySelector('.vs-n span').textContent = fin ? left : s.round;
+      vs.querySelector('.vs-n i').textContent = fin ? '' : '/' + st.rounds;
+      vs.querySelector('.vs-r').textContent = fin ? (left > 1 ? '回合后结束' : '最后一回合') : '回合';
+      vs.setAttribute('aria-label', fin ? `决胜时刻，还剩 ${left} 回合` : `第 ${s.round} 回合，共 ${st.rounds} 回合`);
+    }
+  }
+
+  // ------------------------------------------------------------------ bounties (duel)
+  const BOUNTY = {
+    toll: { t: '收一次过路费', pic: 29, s: '收过路费' }, lap: { t: '经过起点', pic: 0, s: '经过起点' }, buy: { t: '买下 2 处产业', pic: 1, s: '买 2 处产业' },
+    up: { t: '升级一次城市', pic: 21, s: '升级城市' }, double: { t: '掷出对子', pic: 18, s: '掷出对子' }, big: { t: '一次掷出 10 点以上', pic: 17, s: '掷出 10+' },
+    card: { t: '抽 2 张机会/命运卡', pic: 3, s: '抽 2 张卡' }, park: { t: '停在国家公园', pic: 25, s: '到国家公园' }, mult: { t: '用倍率掷一次骰子', pic: 9, s: '开倍率掷骰' },
+    game: { t: '玩一次小游戏', pic: 19, s: '玩小游戏' }, raid: { t: '拆迁成功一次', pic: 12, s: '拆迁成功' }, pot: { t: '领走旅行基金', pic: 15, s: '领旅行基金' },
+    trio: { t: '拥有同一地区 2 座城市', pic: 27, s: '同区 2 城' },
+  };
+  const bountyText = (id) => (ZB.BOUNTIES && ZB.BOUNTIES[id] && ZB.BOUNTIES[id].x) || (BOUNTY[id] && BOUNTY[id].t) || id;
+  const prizeOf = (b) => {
+    const z = b && b.prize;
+    if (typeof z === 'number') return { cash: z, energy: 0, shield: 0 };
+    return { cash: (z && z.cash) || 0, energy: (z && z.energy) || 0, shield: (z && z.shield) || 0 };
+  };
+  const prizeHTML = (z) => [z.cash ? `<b>${money(z.cash)}</b>` : '', z.energy ? `<span class="pe">${SVG.bolt}${z.energy}</span>` : '', z.shield ? `<span class="ps">${SVG.shield}${z.shield > 1 ? z.shield : ''}</span>` : ''].filter(Boolean).join('');
+  const prizeText = (z) => [z.cash ? money(z.cash) : '', z.energy ? `${z.energy} 点能量` : '', z.shield ? `${z.shield > 1 ? z.shield + ' 个' : ''}防护罩` : ''].filter(Boolean).join(' + ');
+  const bountiesEl = $('bounties');
+  function bountyCard(b, k) {
+    const m = { t: bountyText(b.id), pic: (BOUNTY[b.id] || { pic: 0 }).pic }, need = Math.max(1, b.need || 1);
+    const pipsFor = (p) => `<span class="bp" style="--pc:var(--p${p})">${Array.from({ length: need }, (_, j) => `<i${j < ((b.have && b.have[p]) || 0) ? ' class="on"' : ''}></i>`).join('')}</span>`;
+    return `<div class="bty" data-b="${k}" data-id="${b.id}" title="悬赏：${m.t}，奖励 ${prizeText(prizeOf(b))}"><span class="pv">${art(m.pic)}</span>`
+      + `<span class="bt">${(BOUNTY[b.id] && BOUNTY[b.id].s) || m.t}</span><span class="bprog">${pipsFor(0)}<span class="bprize">${prizeHTML(prizeOf(b))}</span>${pipsFor(1)}</span></div>`;
+  }
+  function renderBounties(s, flip) {
+    const list = s.bounties;
+    if (!list || !list.length) { bountiesEl.hidden = true; return; }
+    bountiesEl.hidden = frame.dataset.mode === 'lobby';
+    const key = list.map((b) => b.id + ':' + (b.have || []).join('/')).join('|');
+    if (bountiesEl.dataset.k === key && !flip) return;
+    const old = Array.from(bountiesEl.children);
+    list.forEach((b, k) => {
+      const card = old[k];
+      if (!card || card.dataset.id !== b.id || flip === k) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = bountyCard(b, k);
+        const n = tmp.firstElementChild;
+        if (card) card.replaceWith(n); else bountiesEl.appendChild(n);
+        if (card && !reduced) { n.classList.add('flip'); setTimeout(() => n.classList.remove('flip'), 700); }
+        return;
+      }
+      // progress only: the new pips pop
+      [0, 1].forEach((p) => {
+        const have = (b.have && b.have[p]) || 0;
+        Array.from(card.querySelectorAll(`.bp:nth-of-type(${p + 1}) i`)).forEach((pip, j) => {
+          const on = j < have;
+          if (on && !pip.classList.contains('on') && !reduced) { pip.classList.add('popin'); setTimeout(() => pip.classList.remove('popin'), 600); fx('sfx', 'pop'); }
+          pip.classList.toggle('on', on);
+        });
+      });
+      const near = (b.have || []).some((h) => (b.need || 1) > 1 && h === (b.need || 1) - 1);
+      card.classList.toggle('near', near);
+    });
+    while (bountiesEl.children.length > list.length) bountiesEl.lastElementChild.remove();
+    bountiesEl.dataset.k = key;
   }
 
   function here(i) {
@@ -291,6 +435,8 @@
       case 'shield': return '得到一张会员卡';
       case 'fun': return '玩一局小游戏';
       case 'choice': return '二选一';
+      case 'raid': return '叫来拆迁队，拆对手一座城市';
+      case 'energy': return `得到 <b>${c.a}</b> 点能量`;
       case 'gamble': return `掷骰子，${c.need} 点以上赢 <b>${money(c.a)}</b>，否则输 <b>${money(c.lose)}</b>`;
     }
     return '';
@@ -299,6 +445,7 @@
 
   function buttons(list) {
     btns.innerHTML = '';
+    btns.classList.remove('pad');
     list.forEach((b) => {
       const e = document.createElement('button');
       e.type = 'button';
@@ -308,6 +455,7 @@
       e.addEventListener('click', b.go);
       btns.appendChild(e);
     });
+    clockAttach();
   }
   const ack = (text) => new Promise((res) => buttons([{ t: text, main: true, go: () => { buttons([]); res(); } }]));
 
@@ -348,7 +496,7 @@
   }
 
   // The title deed of a stop just bought: it turns over above the stop, comes forward, then flies into the buyer's chip.
-  async function deed(p, i, s) {
+  async function deed(p, i, s, mark) {
     if (reduced) { await pause(900); return; }
     const sp = SPACES[i], park = sp.t === 'park', b = { owner: s.owner, level: s.level };
     const from = tops[i].getBoundingClientRect(), to = chips[p] && chips[p].getBoundingClientRect();
@@ -359,13 +507,13 @@
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = `<span class="dh"><small>${park ? '国家公园' : REGIONS[sp.g].n}地契</small><b>${sp.n}</b></span><span class="pv">${art(i)}</span>`
       + `<span class="dl"><i>售价</i><b>${money(sp.p)}</b></span><span class="dl"><i>${park ? '门票' : '过路费'}</i><b>${money(ZB.toll(b, i))}</b></span>`
-      + `<span class="who">${badge(p)}${SEATS[p].name}</span><span class="stamp">已购入</span>`;
+      + `<span class="who">${badge(p)}${SEATS[p].name}</span><span class="stamp">${mark || '已购入'}</span>`;
     document.body.appendChild(el);
     const W = el.offsetWidth, H = el.offsetHeight, vw = innerWidth, vh = innerHeight;
     const at = (x, y, k, extra) => `translate(${Math.round(x - W / 2)}px,${Math.round(y - H / 2)}px) scale(${k})${extra || ''}`;
     const mid = [vw / 2, Math.min(vh * 0.42, vh - H / 2 - 20)];
     const end = to ? [to.left + to.width / 2, to.top + to.height / 2] : mid;
-    const dur = fast ? 1100 : 2600;
+    const dur = fast ? 1000 : duelView ? 2000 : 2400;
     // flip up from the stop with a bounce, wobble while the confetti flies, then dive into the buyer's chip
     const a = el.animate([
       { offset: 0, transform: at(from.left + from.width / 2, from.top + from.height / 2, 0.2, ' rotateY(180deg) rotate(-20deg)'), opacity: 0 },
@@ -461,151 +609,259 @@
   }
 
   // ------------------------------------------------------------------ replaying what the engine did
+  // ------------------------------------------------------------------ money on the move
+  // How long the game waits for a money effect, by size (SPEC §6): small ones are quick, big ones get their moment.
+  const budget = (amt) => (amt >= 300 ? 1900 : amt >= 100 ? 1350 : 850);
+  const multTag = (e) => (e.m > 1 ? e.m : 0) * (e.x > 1 ? e.x : 1) || (e.x > 1 ? e.x : 0);
+  const labelX = (lab, e) => (e.x > 1 ? `${lab} · 决胜翻倍` : lab);
+  // a gain: the number pops over the player's piece and the bills fly from `from` into their panel
+  async function gainFx(p, amt, s, o) {
+    o = o || {};
+    if (!(amt > 0)) { if (s) render(s); return; }
+    const tone = o.tone || (amt >= 300 ? 'gold' : 'gain');
+    const n = fx('bigNumber', amt, { at: o.at || toks[p], tone, mult: o.m || undefined, label: o.label, size: o.size });
+    const c = fx('cashBurst', o.from || o.at || toks[p], chips[p], { tone: 'gain', amount: amt, count: Math.min(16, 3 + Math.round(amt / 45)) });
+    await raw(reduced ? 0 : fast ? 140 : 320);
+    if (s) render(s);
+    await upTo(Promise.all([n, c]), budget(amt));
+  }
+  // a payment: the number drops over the payer's piece and the bills leave their panel for `to`
+  async function payFx(p, amt, toEl, s, o) {
+    o = o || {};
+    if (!(amt > 0)) { if (s) render(s); return; }
+    const n = fx('bigNumber', amt, { at: toks[p], tone: 'loss', mult: o.m || undefined, label: o.label, size: o.size });
+    const c = fx('cashBurst', chips[p], toEl, { tone: 'loss', amount: amt, count: Math.min(16, 3 + Math.round(amt / 45)) });
+    if (amt >= 300) fx('shake', amt >= 600 ? 2 : 1);
+    await raw(reduced ? 0 : fast ? 140 : 320);
+    if (s) render(s);
+    await upTo(Promise.all([n, c]), budget(amt));
+  }
+  const potEl = () => tops[15];
+  const toEl = (to) => (typeof to === 'number' ? chips[to] : potEl());
+  // a modal reward for the person who gets it on this device, a quick automatic one for everyone else
+  function rewardFx(p, o) {
+    const mine = decider(p) === 'me';
+    return upTo(fx('reward', Object.assign({ button: '收取', auto: mine ? (fast ? 2500 : 6000) : fast ? 700 : 1500, to: chips[p] }, o)), mine ? 9000 : 2600);
+  }
+
+  // ------------------------------------------------------------------ stats for the victory screen
+  function newStats(n) { return Array.from({ length: n }, () => ({ tollIn: 0, tollOut: 0, best: 0, bounty: 0, raid: 0, buyout: 0, laps: 0, mult: 1, cards: 0, buys: 0, pot: 0 })); }
+  function track(e) {
+    if (!stats || !st) return;
+    const z = stats[e.p], add = (q, k, v) => { if (stats[q]) stats[q][k] += v; };
+    if (!z && e.t !== 'pay') return;
+    switch (e.t) {
+      case 'pay': if (e.why === 'toll') { add(e.p, 'tollOut', e.amt); add(e.to, 'tollIn', e.amt); if (stats[e.to]) stats[e.to].best = Math.max(stats[e.to].best, e.amt); } break;
+      case 'gain': case 'pot': z.best = Math.max(z.best, e.amt); if (e.t === 'pot') z.pot += e.amt; break;
+      case 'lap': z.laps++; break;
+      case 'bounty': z.bounty++; break;
+      case 'raid': z.raid++; break;
+      case 'buyout': z.buyout++; break;
+      case 'mult': z.mult = Math.max(z.mult, e.m); break;
+      case 'card': z.cards++; break;
+      case 'buy': z.buys++; break;
+    }
+  }
+
   async function show(e) {
     const s = e.s, p = e.p;
+    track(e);
     switch (e.t) {
       case 'turn':
         render(s); setRound(s); here(-1); signTurn(p, false, s);
-        if (decider(p) !== 'me') { wait(p); await pause(300); } else buttons([]);
+        if (decider(p) !== 'me') { wait(p); await pause(300); } else {
+          buttons([]);
+          // two people on one screen: say clearly whose turn it is
+          if (isDuel() && st.players.every((q) => !q.ai) && !net.on) await upTo(fx('banner', `轮到${SEATS[p].name}`, { tone: p ? 'blue' : 'red', ms: 900 }), 1000);
+        }
         break;
       case 'skip':
         signSpace(s.pos[p], s, `${who(p)} 还困在暴风雪里，这回合走不了。`);
         say(`${who(p)} 被暴风雪困住，这回合走不了。`);
-        await pause(1200);
+        await pause(1100);
         break;
-      case 'dice':
+      case 'mult': {
+        render(s);
+        if (!(e.m > 1)) break;
+        say(`${who(p)} 开了 <b>x${e.m}</b> 倍率${e.cost ? `，花掉 ${e.cost} 点能量` : ''}。`);
+        const tone = e.m >= 5 ? 'purple' : e.m >= 3 ? 'red' : 'gold';
+        fx('sfx', 'bonus');
+        await upTo(fx('banner', `x${e.m} 倍率!`, { tone, sub: '这一步收到和付出的钱都乘上倍率', ms: 1000 }), 1100);
+        break;
+      }
+      case 'energy':
+        render(s);
+        if (e.why === 'comeback') {
+          say(`${who(p)} 落后中，逆袭加成：多得 ${e.amt} 点能量。`);
+          await upTo(fx('banner', '逆袭!', { tone: 'blue', sub: `${SEATS[p].name} 多得 ${e.amt} 点能量，经过起点多领 $50`, ms: 1100 }), 1200);
+        } else if (e.why === 'card') { say(`${who(p)} 得到 ${e.amt} 点能量。`); fx('pulse', chips[p]); await pause(450); }
+        break;
+      case 'dice': {
         await rollDice(e.d);
-        say(`${who(p)} 掷出 ${e.d[0]} 和 ${e.d[1]}。`);
+        const dbl = e.d[0] === e.d[1], sum = e.d[0] + e.d[1];
+        say(`${who(p)} 掷出 ${e.d[0]} 和 ${e.d[1]}${dbl ? '，对子' : ''}。`);
+        if (dbl) await upTo(fx('banner', '对子!', { tone: 'gold', sub: '走完还能再掷一次', ms: 800 }), 750);
+        else if (sum >= 11 && isDuel()) fx('pulse', diceEl);
         break;
+      }
       case 'move':
         await walk(p, e.path);
         render(s); here(e.to); signSpace(e.to, s);
-        await pause(380);
+        await pause(300);
         break;
       case 'jump':
         await hop(p, e.to);
         render(s); here(e.to); signSpace(e.to, s);
         say(e.why === 'fly' ? `${who(p)} 搭火箭飞到${label(e.to)}。` : `${who(p)} 被送到阿拉斯加。`);
-        await pause(500);
+        await pause(450);
         break;
       case 'lap':
-        render(s);
-        say(`${who(p)} 经过起点，领到旅费 ${money(e.amt)}。`);
-        await pause(520);
+        say(`${who(p)} 经过起点，领到旅费 ${money(e.amt)}${multTag(e) ? `（x${multTag(e)}）` : ''}。`);
+        await gainFx(p, e.amt, s, { from: tops[0], label: labelX('起点旅费', e), m: multTag(e) });
         break;
       case 'buy':
         render(s); pop(e.i);
         signSpace(e.i, s, `${who(p)} 买下了这里。`);
         say(`${who(p)} 花 ${money(e.amt)} 买下${label(e.i)}。`);
+        fx('sfx', 'cash');
         await deed(p, e.i, s);
-        await pause(300);
+        await pause(200);
         break;
       case 'pass':
         say(`${who(p)} 没有买${label(e.i)}。`);
-        await pause(420);
+        await pause(380);
         break;
       case 'poor':
         signSpace(e.i, s, `${who(p)} 的钱不够，买不起这里。`);
         say(`${who(p)} 买不起${label(e.i)}。`);
-        await pause(950);
+        await pause(850);
         break;
       case 'up':
         render(s); pop(e.i);
         signSpace(e.i, s, e.free ? `市政府出钱，这里升级成了${LEVELS[e.lv]}。` : `${who(p)} 把这里升级成了${LEVELS[e.lv]}。`);
         say(e.free ? `${label(e.i)}免费升级成${LEVELS[e.lv]}。` : `${who(p)} ${e.pass ? '路过时' : ''}把${label(e.i)}升级成${LEVELS[e.lv]}。`);
-        await pause(950);
+        fx('impact', tops[e.i], { kind: 'build', tone: 'gold' });
+        if (e.lv >= 3) { fx('sfx', 'fanfare'); const r = tops[e.i].getBoundingClientRect(); fx('fireworks', r.left + r.width / 2, r.top, 2); await upTo(fx('banner', '城市地标!', { tone: 'gold', sub: `${label(e.i)}再也不能被收购`, ms: 1100 }), 1200); }
+        else { fx('sfx', 'pop'); await pause(900); }
         break;
       case 'noup':
         say(`${who(p)} 路过${label(e.i)}，没有升级。`);
-        await pause(350);
+        await pause(300);
         break;
       case 'home':
         say(`${who(p)} 回到自己的${label(e.i)}。`);
-        await pause(480);
+        await pause(420);
         break;
       case 'pay': {
-        render(s);
+        const m = multTag(e);
         if (e.why === 'toll') {
-          const line = `${who(p)} 付给 ${who(e.to)} ${SPACES[e.i].t === 'park' ? '门票' : '过路费'} ${money(e.amt)}。`;
+          const fee = SPACES[e.i].t === 'park' ? '门票' : '过路费';
+          const line = `${who(p)} 付给 ${who(e.to)} ${fee} ${money(e.amt)}${m ? `（x${m}）` : ''}。`;
           signSpace(e.i, s, line); say(line);
+          pop(e.i);
+          await payFx(p, e.amt, chips[e.to], s, { label: labelX(fee, e), m, size: e.amt >= 600 ? 'xl' : undefined });
         } else if (e.why === 'gas') {
-          const line = `${who(p)} 加油花了 ${money(e.amt)}。`;
+          const line = `${who(p)} 加油花了 ${money(e.amt)}${m ? `（x${m}）` : ''}，进了旅行基金。`;
           signSpace(e.i, s, line); say(line);
-        } else if (e.why === 'gift') say(`${who(p)} 给了 ${who(e.to)} ${money(e.amt)}。`);
-        else if (e.why === 'tax') say(`${who(p)} 交了 ${money(e.amt)} 税。`);
-        else if (e.why !== 'bet') say(`${who(p)} 付了 ${money(e.amt)}。`);
-        await pause(e.why === 'gift' ? 480 : 1000);
+          await payFx(p, e.amt, potEl(), s, { label: labelX('油钱', e), m });
+        } else if (e.why === 'gift') {
+          say(`${who(p)} 给了 ${who(e.to)} ${money(e.amt)}。`);
+          await payFx(p, e.amt, toEl(e.to), s, { label: '红包', m });
+        } else if (e.why === 'tax') {
+          say(`${who(p)} 交了 ${money(e.amt)} 税。`);
+          await payFx(p, e.amt, potEl(), s, { label: '税', m });
+        } else if (e.why === 'bet') render(s);
+        else {
+          say(`${who(p)} 付了 ${money(e.amt)}${m ? `（x${m}）` : ''}。`);
+          await payFx(p, e.amt, toEl(e.to), s, { label: e.why === 'card' ? '罚款' : '', m });
+        }
         break;
       }
-      case 'gain':
-        render(s);
+      case 'gain': {
+        const m = multTag(e), lab = { quiz: '答对了', hilo: '猜大小', pot: '半个基金', noup: '补偿', raid: '拆迁补偿' }[e.why] || '奖金';
         if (e.why === 'noup') say(`${who(p)} 没有能升级的城市，改领 ${money(e.amt)}。`);
         else if (e.why === 'pot') say(`${who(p)} 领走一半旅行基金 ${money(e.amt)}。`);
-        else if (!e.why) say(`${who(p)} 得到 ${money(e.amt)}。`);
-        await pause(650);
+        else if (!e.why || e.why === 'card') say(`${who(p)} 得到 ${money(e.amt)}${m ? `（x${m}）` : ''}。`);
+        if (e.amt >= 300 && decider(p) === 'me' && !fast) {
+          render(s);
+          await rewardFx(p, { ribbon: '大丰收', title: `${lab} ${money(e.amt)}`, items: [{ kind: 'cash', amount: e.amt, label: m ? `x${m} 倍率` : lab }] });
+        } else await gainFx(p, e.amt, s, { label: labelX(lab, e), m, from: e.why === 'pot' ? potEl() : undefined });
         break;
+      }
       case 'card': {
         const d = DECK[e.deck], c = d.cards[e.c];
         const facts = c.k === 'choice' ? c.o.map((o) => `<span><b>${o.b}</b>：${plain(o.x)}</span>`).join('') : `<span>${cardEffect(c)}</span>`;
         setSign({ kind: d.kind, g: d.g, tab: d.tab, title: c.n, text: c.x, facts, pic: s.pos[p] });
         say(`${who(p)} 抽到${d.tab}卡“${c.n}”：${plain(cardEffect(c))}。`);
-        if (c.k === 'choice') await pause(500); // the choice itself is asked next
-        else if (decider(p) !== 'me') await pause(1900);
-        else await ack('继续');
+        fx('sfx', 'card');
+        const good = ['gain', 'each+', 'bonus', 'steal', 'up', 'shield', 'fun', 'move', 'raid', 'energy'].indexOf(c.k) >= 0;
+        const amt = c.a > 0 && ['gain', 'pay', 'each+', 'each-', 'steal'].indexOf(c.k) >= 0 ? c.a * (s.mult > 1 ? s.mult : 1) : undefined;
+        const rev = fx('cardReveal', { tab: d.tab, title: c.n, text: c.x, amount: amt, mult: s.mult > 1 ? s.mult : undefined, tone: e.deck === 'fate' ? (good ? 'gain' : 'loss') : 'gain', art: art(s.pos[p]), sub: plain(cardEffect(c)) });
+        await upTo(rev, c.k === 'choice' ? 1500 : decider(p) === 'me' ? 2300 : 1800);
+        await pause(150);
         break;
       }
       case 'pick': {
         const d = DECK[e.deck], c = d.cards[e.c], o = c.o[e.o];
         setSign({ kind: d.kind, g: d.g, tab: d.tab, title: c.n, text: o.x, pic: s.pos[p] });
         say(`${who(p)} 选了“${o.b}”。`);
-        await pause(900);
+        await pause(700);
         break;
       }
       case 'gamble':
         await rollOne(e.d);
         say(`${who(p)} 掷出 ${e.d} 点，${e.ok ? `赢了 ${money(e.amt)}` : `输了 ${money(e.amt)}`}。`);
-        await pause(500);
+        fx('sfx', e.ok ? 'win' : 'lose');
+        await pause(400);
         break;
       case 'stuck':
         render(s);
         say(`${who(p)} 的护照过期了，下一回合走不了。`);
-        await pause(900);
+        await pause(800);
         break;
       case 'swap':
         await Promise.all([hop(p, e.to), hop(e.with, e.from)]);
         render(s); here(e.to);
         say(`${who(p)} 和 ${who(e.with)} 交换了位置。`);
-        await pause(700);
+        await pause(600);
         break;
       case 'storm':
+        fx('impact', tops[e.i], { kind: 'raid', tone: 'loss' }); fx('shake', 1);
         render(s); pop(e.i);
         signSpace(e.i, s, `龙卷风刮掉了这里的一层，现在是${LEVELS[e.lv]}。`);
         say(`龙卷风刮掉了${label(e.i)}的一层。`);
-        await pause(1300);
+        await pause(1200);
         break;
       case 'calm':
         say('棋盘上还没有建筑，龙卷风什么也没刮走。');
-        await pause(700);
+        await pause(600);
         break;
-      case 'shield':
+      case 'shield': {
+        const mine = decider(p) === 'me';
+        say(isDuel() ? `${who(p)} 得到一个防护罩，能挡下一次过路费或拆迁。` : `${who(p)} 得到一张会员卡，下一次过路费全免。`);
+        const r = fx('shieldReveal', { count: e.n || (s.shield && s.shield[p]) || 1, to: chips[p] });
+        await raw(reduced ? 0 : 400);
         render(s);
-        say(`${who(p)} 得到一张会员卡，下一次过路费全免。`);
-        await pause(800);
+        await upTo(r, mine ? 2600 : 1500);
         break;
+      }
       case 'shield-use': {
-        render(s);
-        const line = `${who(p)} 出示会员卡，免付 ${who(e.to)} 的 ${money(e.amt)}。`;
+        const line = isDuel() ? `${who(p)} 的防护罩挡下了 ${who(e.to)} 的 ${money(e.amt)} 过路费。` : `${who(p)} 出示会员卡，免付 ${who(e.to)} 的 ${money(e.amt)}。`;
         signSpace(e.i, s, line); say(line);
+        bubble(e.i);
+        fx('sfx', 'shield');
+        fx('bigNumber', e.amt, { at: toks[p], tone: 'gold', label: isDuel() ? '防护罩挡下' : '会员卡免单', size: 'm' });
+        render(s);
         await pause(1100);
         break;
       }
       case 'none':
         say(`${who(p)} 什么也没得到。`);
-        await pause(600);
+        await pause(500);
         break;
       case 'fun':
         say(`${who(p)} 玩${GAMES[e.g]}。`);
-        await pause(250);
+        await pause(200);
         break;
       case 'wheel': await showWheel(e); break;
       case 'quiz': await showQuiz(e); break;
@@ -613,42 +869,52 @@
       case 'stake':
         render(s);
         say(`${who(p)} 在维加斯下注 ${money(e.amt)}，玩猜大小。`);
-        await pause(400);
+        await pause(350);
         break;
       case 'nobet':
         say(`${who(p)} 没有下注。`);
-        await pause(300);
+        await pause(250);
         break;
       case 'cashout':
         render(s);
         say(e.amt > 0 ? `${who(p)} 猜大小收手，拿走 ${money(e.amt)}。` : `${who(p)} 没有猜就收手了。`);
         setGameResult(e.amt > 0 ? `收手，拿走 ${money(e.amt)}。` : '收手了。', e.amt > 0);
-        await pause(1000);
+        await pause(800);
         closeGame();
         break;
-      case 'pot':
+      case 'pot': {
+        const m = multTag(e);
+        signSpace(s.pos[p], s, `${who(p)} 领走了旅行基金 ${money(e.amt)}${m ? `（x${m}）` : ''}。`);
+        say(`${who(p)} 在夏威夷领走旅行基金 ${money(e.amt)}${m ? `（x${m}）` : ''}。`);
+        if (e.amt <= 0) { render(s); await pause(600); break; }
+        { const r = potEl().getBoundingClientRect(); fx('fireworks', r.left + r.width / 2, r.top, 3); }
+        if (decider(p) === 'me' && !fast) {
+          render(s);
+          await rewardFx(p, { ribbon: '旅行基金', title: '夏威夷大奖', items: [{ kind: 'cash', amount: e.amt, label: m ? `x${m} 倍率` : '全部基金' }] });
+        } else await gainFx(p, e.amt, s, { from: potEl(), tone: 'gold', label: labelX('旅行基金', e), m, size: 'xl' });
+        break;
+      }
+      case 'potup':
         render(s);
-        signSpace(s.pos[p], s, `${who(p)} 领走了旅行基金 ${money(e.amt)}。`);
-        say(`${who(p)} 在夏威夷领走旅行基金 ${money(e.amt)}。`);
-        await pause(1100);
         break;
       case 'snow':
         render(s);
         signSpace(s.pos[p], s, `暴风雪封路，${who(p)} 下一回合走不了。`);
         say(`${who(p)} 在阿拉斯加遇上暴风雪，要停一回合。`);
-        await pause(1100);
+        fx('sfx', 'whoosh');
+        await pause(1000);
         break;
       case 'stay':
         say(`${who(p)} 留在航天中心，哪儿也没去。`);
-        await pause(450);
+        await pause(400);
         break;
       case 'rest':
         say(`${who(p)} 正好停在起点。`);
-        await pause(450);
+        await pause(400);
         break;
       case 'again':
         say(`${who(p)} 掷出对子，再掷一次。`);
-        await pause(380);
+        await pause(300);
         break;
       case 'sell':
         render(s);
@@ -657,7 +923,7 @@
         break;
       case 'due':
         say(`${who(p)} 付不起 ${money(e.amt)}。`);
-        await pause(520);
+        await pause(500);
         break;
       case 'bust': {
         render(s);
@@ -665,25 +931,114 @@
         setSign({ kind: 'plain', g: 'var(--paint)', title: `${SEATS[p].name}破产了`, pic: s.pos[p], badge: badge(p), grey: true,
           text: taker ? `还不起欠 ${taker} 的钱，全部产业都归 ${taker}。` : '还不起这笔钱，名下的产业全部收回。' });
         say(`${who(p)} 破产出局${taker ? `，产业全归 ${taker}` : ''}。`);
-        await pause(1700);
+        fx('shake', 3); fx('sfx', 'lose');
+        await upTo(fx('banner', '破产!', { tone: 'red', sub: `${SEATS[p].name}出局`, ms: 1400 }), 1500);
+        await pause(500);
         // nobody left to wait for: let the computer players finish quickly
         if (!net.on && !st.players.some((q) => !q.ai && !q.out)) setFast(true);
         break;
       }
       case 'note':
         say(`${who(p)} ${{ noprop: '名下没有产业，不用付钱', nobonus: '名下没有产业，没有分红', notax: '没有现金，不用交税', nopot: '赶上旅行基金是空的，什么也没拿到' }[e.x] || '什么也没发生'}。`);
-        await pause(520);
+        await pause(450);
+        break;
+
+      // ---- duel
+      case 'bounty': {
+        const z = prizeOf({ prize: e.prize }), m = { t: bountyText(e.id) };
+        const card = bountiesEl.children[e.b];
+        if (card) { card.style.setProperty('--pc', `var(--p${p})`); card.classList.add('won'); }
+        say(`${who(p)} 完成悬赏“${m.t}”，领到 ${prizeText(z)}。`);
+        fx('sfx', 'fanfare');
+        const items = [];
+        if (z.cash) items.push({ kind: 'cash', amount: z.cash, label: '奖金' });
+        if (z.energy) items.push({ kind: 'energy', amount: z.energy, label: '能量' });
+        if (z.shield) items.push({ kind: 'shield', amount: z.shield, label: '防护罩' });
+        if (card) { const r = card.getBoundingClientRect(); fx('fireworks', r.left + r.width / 2, r.top + r.height / 2, 1); }
+        await rewardFx(p, { ribbon: '悬赏完成', title: m.t, items });
+        render(s);
+        break;
+      }
+      case 'bounty-new':
+        renderBounties(s, e.b);
+        fx('sfx', 'card');
+        await pause(350);
+        break;
+      case 'raid': {
+        here(e.i); pop(e.i);
+        const lost = e.lv < 0;
+        say(lost ? `${who(p)} 的拆迁队把 ${who(e.o)} 的${label(e.i)}夷为平地，地契回到银行。` : `${who(p)} 的拆迁队拆掉了 ${who(e.o)} 的${label(e.i)}一层，现在是${LEVELS[e.lv]}。`);
+        await upTo(fx('banner', '拆迁队!', { tone: 'red', sub: `目标：${label(e.i)}`, ms: 800 }), 800);
+        fx('sfx', 'boom');
+        const hit = fx('impact', tops[e.i], { kind: 'raid', tone: 'loss' });
+        fx('shake', lost ? 3 : 2);
+        cells[e.i].classList.add('razed');
+        await raw(reduced ? 0 : 260);
+        render(s);
+        signSpace(e.i, s, lost ? `拆迁队把这里夷为平地，地契回到银行。` : `拆迁队拆掉一层，现在是${LEVELS[e.lv]}。`);
+        await upTo(hit, 1100);
+        setTimeout(() => cells[e.i].classList.remove('razed'), 600);
+        break;
+      }
+      case 'raid-block':
+        here(e.i);
+        say(`${who(e.o)} 的防护罩挡住了 ${who(p)} 的拆迁队，${label(e.i)}安然无恙。`);
+        await upTo(fx('banner', '拆迁队!', { tone: 'red', sub: `目标：${label(e.i)}`, ms: 700 }), 700);
+        bubble(e.i);
+        fx('sfx', 'shield');
+        render(s);
+        signSpace(e.i, s, `${who(e.o)} 的防护罩挡住了拆迁队。`);
+        await pause(1300);
+        break;
+      case 'raid-miss':
+        say(`${who(p)} 叫来拆迁队，可对手没有城市可拆，改领 ${money(e.amt)}。`);
+        await gainFx(p, e.amt, s, { label: '拆迁补偿', m: s.mult > 1 ? s.mult : 0 });
+        break;
+      case 'buyout': {
+        say(`${who(p)} 花 ${money(e.amt)} 从 ${who(e.from)} 手里强行收购了${label(e.i)}。`);
+        signSpace(e.i, s, `${who(p)} 强行收购了这里。`);
+        fx('sfx', 'cash');
+        await payFx(p, e.amt, chips[e.from], null, { label: '强行收购', size: 'l' });
+        render(s); pop(e.i);
+        await deed(p, e.i, s, '收购');
+        break;
+      }
+      case 'nobuyout':
+        say(`${who(p)} 没有收购${label(e.i)}。`);
+        await pause(300);
+        break;
+      case 'final':
+        render(s); setRound(s);
+        say('<b>决胜时刻</b>：最后 3 回合，过路费和起点旅费翻倍，开放 x5 倍率。');
+        fx('sfx', 'alarm'); fx('flash', '#ff5a3c');
+        await upTo(fx('banner', '决胜时刻', { tone: 'red', sub: '最后 3 回合 · 过路费翻倍 · x5 倍率开放', ms: 2600 }), 3000);
         break;
       case 'over':
         render(s);
-        await pause(500);
+        if (e.why === 'monopoly') {
+          const regs = (e.regions || (st.over && st.over.regions) || []).map((g) => REGIONS[g] ? REGIONS[g].n : g).join('、');
+          const w = e.rank && e.rank[0] ? e.rank[0].p : st.cur;
+          say(`${who(w)} 垄断了${regs}，直接获胜！`);
+          fx('sfx', 'fanfare');
+          await upTo(fx('banner', '垄断!', { tone: 'gold', sub: regs, ms: 2200 }), 2400);
+        }
+        await pause(400);
         break;
     }
+  }
+
+  // a shield bubble flashes over a stop
+  function bubble(i) {
+    if (reduced) return;
+    const c = cells[i];
+    c.classList.remove('shielded'); void c.offsetWidth; c.classList.add('shielded');
+    setTimeout(() => c.classList.remove('shielded'), 1400);
   }
 
   async function playEvents(evs) {
     const id = run;
     busy = true;
+    stopClock();
     // a fund-raising sheet that is no longer needed goes away (the sale may have been made on another device)
     if (!sheet.hidden && sheetBody.querySelector('[data-sell]') && !(st.wait && st.wait.k === 'raise')) closeSheet();
     for (const e of evs) {
@@ -697,7 +1052,59 @@
   }
 
   function wait(p) {
-    btns.innerHTML = `<span class="wait">${SEATS[p].name}行动中<span class="dots"><i></i><i></i><i></i></span></span>`;
+    btns.classList.remove('pad');
+    btns.innerHTML = `<span class="wait" style="--pc:var(--p${p})">${SEATS[p].name}行动中<span class="dots"><i></i><i></i><i></i></span></span>`;
+  }
+
+  // ------------------------------------------------------------------ the decision clock (duel): 25 s, then the computer decides
+  const DECIDE_MS = 25000;
+  const clock = { timer: 0, tick: 0, end: 0, ring: null, el: null, last: 0 };
+  function stopClock() {
+    clearTimeout(clock.timer); clearInterval(clock.tick);
+    if (clock.ring) { try { clock.ring.stop(); } catch (err) { /* gone */ } }
+    if (clock.el) { clock.el.classList.remove('clocked', 'hurry'); clock.el.removeAttribute('data-left'); if (clock.el.classList.contains('tclock')) clock.el.remove(); }
+    clock.ring = null; clock.el = null; clock.end = 0;
+  }
+  // the ring goes round whatever is the main control right now (it moves when the buttons are redrawn)
+  function clockTarget() {
+    if (!sheet.hidden && sheet.dataset.modal) {
+      const b = sheetBody.querySelector('.btn.main:not(:disabled)') || sheetBody.querySelector('.btn:not(:disabled)');
+      if (b) return b;
+    }
+    return btns.querySelector('.go') || btns.querySelector('.btn.main') || btns.querySelector('.btn') || btns.querySelector('.wait');
+  }
+  function clockAttach() {
+    if (!clock.end) return;
+    let el = clockTarget();
+    // a wide button gets a small round clock in its corner; the round GO wears the ring itself
+    if (el && !el.classList.contains('go')) {
+      let t = el.querySelector(':scope > .tclock');
+      if (!t) { t = document.createElement('span'); t.className = 'tclock'; t.setAttribute('aria-hidden', 'true'); el.appendChild(t); }
+      el = t;
+    }
+    if (!el || el === clock.el) return;
+    if (clock.ring) { try { clock.ring.stop(); } catch (err) { /* gone */ } }
+    if (clock.el) clock.el.classList.remove('clocked', 'hurry');
+    clock.el = el;
+    el.classList.add('clocked');
+    const left = Math.max(0, clock.end - Date.now());
+    clock.ring = fx('ring', el, left) || null;
+    if (clock.ring && clock.ring.set) { try { clock.ring.set(left / DECIDE_MS); } catch (err) { /* fine */ } }
+  }
+  function startClock(onTimeout, ms) {
+    stopClock();
+    ms = ms || DECIDE_MS;
+    clock.end = Date.now() + ms;
+    clock.last = 99;
+    clockAttach();
+    clock.tick = setInterval(() => {
+      const left = clock.end - Date.now(), sec = Math.ceil(left / 1000);
+      if (!clock.el || !clock.el.isConnected) { clock.el = null; clockAttach(); }
+      if (clock.ring && clock.ring.set) { try { clock.ring.set(Math.max(0, left) / DECIDE_MS); } catch (err) { /* fine */ } }
+      if (clock.el && (sec <= 10 || clock.el.classList.contains('tclock'))) { clock.el.dataset.left = Math.max(0, sec); clock.el.classList.toggle('hurry', sec <= 5); }
+      clock.last = sec;
+    }, 200);
+    clock.timer = setTimeout(() => { stopClock(); onTimeout(); }, ms);
   }
 
   // Decide what happens next: a person's prompt, or a computer move.
@@ -718,6 +1125,16 @@
       const game = w.k === 'wheel' || w.k === 'quiz' || w.k === 'hilo';
       if (game && !fast) gameView(w, false);
       if (w.k === 'pick') showChoice(w);
+      if (isDuel()) {
+        // everyone sees the clock; the host makes the call when it runs out (a little later, so the guest's own call wins)
+        const id = run, at = net.seq;
+        startClock(() => {
+          if (id !== run || busy || !st || !st.wait || !amHost() || decider(st.wait.p) !== 'away' || net.seq !== at) return;
+          const evs = ZB.act(st, ZB.ai(st));
+          broadcast(evs);
+          playEvents(evs);
+        }, DECIDE_MS + (amHost() ? 1500 : 0));
+      }
       if (amHost()) drain();
       return;
     }
@@ -738,22 +1155,27 @@
       // a guest's move goes to the host, who applies it and sends everyone what happened
       if (decider(p) !== 'me') return;
       endPick();
+      stopClock();
       wait(p);
       send({ t: 'act', a, seq: net.seq });
       return;
     }
     endPick();
+    stopClock();
     if (decider(p) !== 'me') wait(p); else buttons([]);
     const evs = ZB.act(st, a);
     if (net.on) broadcast(evs);
     playEvents(evs);
   }
 
+  const MULT_COST = (ZB.DUEL && ZB.DUEL.multCost) || { 1: 0, 2: 2, 3: 4, 5: 7 };
+  let rollM = 1;
   function ask(w) {
     const p = w.p, s = view;
     if (w.k === 'roll') {
       signTurn(p, !!w.again, s);
-      buttons([{ t: w.again ? '再掷一次' : '掷骰子', main: true, cta: true, go: () => dispatch({ type: 'roll' }) }]);
+      if (isDuel()) launchPad(w);
+      else buttons([{ t: w.again ? '再掷一次' : '掷骰子', main: true, cta: true, go: () => dispatch({ type: 'roll' }) }]);
     } else if (w.k === 'buy') {
       signSpace(w.i, s);
       buttons([
@@ -763,17 +1185,25 @@
     } else if (w.k === 'up') {
       const sp = SPACES[w.i], lv = s.level[w.i], k = ZB.countRegion({ owner: s.owner }, p, sp.g);
       here(w.i);
-      signSpace(w.i, s, `${w.pass ? '路过自己的地盘，可以顺手升级。' : ''}升级成${LEVELS[lv + 1]}，过路费从 ${money(ZB.cityToll(sp.p, lv, k))} 涨到 ${money(ZB.cityToll(sp.p, lv + 1, k))}。`);
+      signSpace(w.i, s, `${w.pass ? '路过自己的地盘，可以顺手升级。' : ''}升级成${LEVELS[lv + 1]}，过路费从 ${money(ZB.cityToll(sp.p, lv, k))} 涨到 ${money(ZB.cityToll(sp.p, lv + 1, k))}。${isDuel() && lv + 1 >= 3 ? '城市地标不会被强行收购。' : ''}`);
       buttons([
         { t: `升级 <b>${money(w.cost)}</b>`, main: true, go: () => dispatch({ type: 'up', yes: true }) },
         { t: '先不升', go: () => dispatch({ type: 'up', yes: false }) },
       ]);
     } else if (w.k === 'fly') {
-      pick = { opts: w.opts, sel: -1 };
-      board.classList.add('picking');
-      w.opts.forEach((i) => cells[i].classList.add('can'));
-      signSpace(s.pos[p], s, '点棋盘上亮着的格子，选一站直飞过去。');
+      startPick('fly', w);
+      signSpace(s.pos[p], s, w.raid ? '点亮着的格子直飞过去，或者不飞，叫拆迁队拆对手一座城市。' : '点棋盘上亮着的格子，选一站直飞过去。');
       pickButtons();
+    } else if (w.k === 'raid') {
+      startPick('raid', w);
+      signRaid(-1, s);
+      pickButtons();
+    } else if (w.k === 'buyout') {
+      signBuyout(w, s);
+      buttons([
+        { t: `收购 <b>${money(w.cost)}</b>`, main: true, go: () => dispatch({ type: 'buyout', yes: true }) },
+        { t: '不收购', go: () => dispatch({ type: 'buyout', yes: false }) },
+      ]);
     } else if (w.k === 'pick') {
       const c = showChoice(w);
       buttons(c.o.map((o, k) => ({ t: o.b, main: k === 0, go: () => dispatch({ type: 'pick', o: k }) })));
@@ -788,6 +1218,83 @@
       ]);
     } else if (w.k === 'wheel' || w.k === 'quiz' || w.k === 'hilo') gameView(w, true);
     else if (w.k === 'raise') openRaise(w);
+    // in a duel nobody can stall: when the clock runs out the computer makes this call
+    if (isDuel()) {
+      const id = run, at = w;
+      startClock(() => { if (id === run && !busy && st && st.wait === at) { say(`${who(p)} 超时，自动替你决定。`); dispatch(ZB.ai(st)); } });
+    }
+  }
+
+  // ---- the launch pad (duel): a big round GO with the multiplier pill beside it
+  function launchPad(w) {
+    const p = w.p, en = (st.players[p].energy) || 0, opts = (w.mults || [1, 2, 3]).filter((m) => MULT_COST[m] !== undefined);
+    const ok = (m) => en >= MULT_COST[m];
+    if (!ok(rollM) || opts.indexOf(rollM) < 0) rollM = 1;
+    btns.innerHTML = `<div class="launch" style="--pc:var(--p${p})">`
+      + `<span class="pad-en" title="能量">${SVG.bolt}<b>${en}</b><small>能量</small></span>`
+      + `<button type="button" class="go" aria-label="${w.again ? '再掷一次' : '掷骰子'}"><span class="go-in"><b>GO</b><small>${w.again ? '再掷一次' : '掷骰子'}</small></span></button>`
+      + `<button type="button" class="mpill" aria-label="倍率"><span class="mp-x"></span><span class="mp-c"></span><span class="mp-o">${opts.map((m) => `<i data-m="${m}" class="${ok(m) ? '' : 'no'}">x${m}</i>`).join('')}</span></button>`
+      + '</div>';
+    btns.classList.add('pad');
+    const pill = btns.querySelector('.mpill'), go = btns.querySelector('.go');
+    const draw = () => {
+      pill.dataset.m = rollM;
+      pill.querySelector('.mp-x').textContent = 'x' + rollM;
+      pill.querySelector('.mp-c').innerHTML = rollM > 1 ? `${SVG.bolt}${MULT_COST[rollM]}` : '免费';
+      pill.querySelectorAll('.mp-o i').forEach((i) => i.classList.toggle('on', +i.dataset.m === rollM));
+      pill.setAttribute('aria-label', `倍率 x${rollM}，${rollM > 1 ? `花 ${MULT_COST[rollM]} 点能量` : '免费'}，点一下换`);
+      btns.querySelector('.pad-en b').textContent = rollM > 1 ? `${en}→${en - MULT_COST[rollM]}` : en;
+      go.dataset.m = rollM;
+    };
+    pill.addEventListener('click', () => {
+      const can = opts.filter(ok);
+      rollM = can[(can.indexOf(rollM) + 1) % can.length] || 1;
+      draw();
+      fx('sfx', rollM > 1 ? 'bonus' : 'tick');
+      if (!reduced && pill.animate) pill.animate([{ transform: 'scale(1.18) rotate(-4deg)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(.2,1.6,.4,1)' });
+    });
+    pill.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const can = opts.filter(ok), d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : -1;
+      rollM = can[(can.indexOf(rollM) + d + can.length) % can.length] || 1;
+      draw();
+    });
+    go.addEventListener('click', () => { const m = rollM; rollM = 1; fx('sfx', 'dice'); dispatch({ type: 'roll', m }); });
+    draw();
+    clockAttach();
+  }
+
+  // ---- picking a stop on the board: where to fly, or which city to raid
+  function startPick(kind, w) {
+    pick = { kind, opts: w.opts || [], sel: -1, raid: !!w.raid };
+    board.classList.add('picking');
+    board.classList.toggle('raiding', kind === 'raid');
+    pick.opts.forEach((i) => cells[i].classList.add('can'));
+  }
+  function signRaid(i, s) {
+    if (i < 0) {
+      setSign({ kind: 'event', g: 'var(--fate)', tab: '拆迁队', title: '选一座城市拆掉', pic: s.pos[st.wait ? st.wait.p : st.cur],
+        text: '对手亮红的城市都能拆：有建筑就拆掉一层，空地直接收回银行。对手有防护罩会挡掉这一次。',
+        facts: `<span>可选 <b>${pick ? pick.opts.length : 0}</b> 座</span>` });
+      return;
+    }
+    const o = s.owner[i], lv = s.level[i], sh = (s.shield && s.shield[o]) || 0;
+    const b = { owner: s.owner, level: s.level };
+    signSpace(i, s, sh ? `${who(o)} 有 ${sh} 个防护罩，这次拆迁会被挡下，但会用掉一个。` : lv > 0 ? `拆掉一层：${LEVELS[lv]}变成${LEVELS[lv - 1]}，过路费从 ${money(ZB.toll(b, i))} 降到 ${money(ZB.cityToll(SPACES[i].p, lv - 1, ZB.countRegion(b, o, SPACES[i].g)))}。` : `这里只是地皮，拆了地契就回到银行，${who(o)} 少一处产业。`);
+  }
+  function signBuyout(w, s) {
+    const i = w.i, sp = SPACES[i], o = s.owner[i], lv = s.level[i], p = w.p;
+    const after = s.owner.slice(); after[i] = p;
+    const mine = ZB.countRegion({ owner: after }, p, sp.g), size = ZB.regionSize(sp.g);
+    const full = Object.keys(REGIONS).filter((g) => ZB.countRegion({ owner: after }, p, g) === ZB.regionSize(g)).length;
+    const b2 = { owner: after, level: s.level };
+    let text = `花 ${money(w.cost)} 把${who(o)}的${LEVELS[lv]}买过来，建筑保留，钱给${who(o)}。买下后你在${REGIONS[sp.g].n}有 ${mine}/${size} 座城市，这里的过路费变成 ${money(ZB.toll(b2, i))}。`;
+    if (mine === size) text += ` <b>凑齐整个${REGIONS[sp.g].n}！</b>`;
+    if (full >= 2) text += ` 你已经垄断 ${full} 个地区，再拿下 ${3 - full} 个就直接获胜。`;
+    setSign({ kind: 'place', g: `var(--${sp.g})`, tab: '强行收购', title: sp.n, en: english(i), text, pic: i,
+      facts: `<span>收购价 <b>${money(w.cost)}</b></span><span>你的现金 <b>${money(s.cash[p])}</b></span>` });
+    here(i);
   }
 
   // a choice card stays on the sign while it is decided, with both options spelled out
@@ -802,7 +1309,9 @@
   const face = (v) => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[v] || String(v));
   const playing = (v, k, cls) => `<span class="pc${cls ? ' ' + cls : ''}${k % 4 === 1 || k % 4 === 2 ? ' red' : ''}"><b>${face(v)}</b><i>${SUITS[k % 4]}</i></span>`;
   const WCOL = ['#ffc928', '#d1493f', '#3a9a5b', '#2f6fb0', '#ff8f6b', '#8c69b8', '#22a6b8', '#6b7078'];
+  const wheelList = () => (st && ZB.wheelOf ? ZB.wheelOf(st) : WHEEL);
   function wheelSVG() {
+    const WHEEL = wheelList();
     const n = WHEEL.length, r = 100, seg = (k) => {
       const a0 = ((k * 360) / n - 90) * Math.PI / 180, a1 = (((k + 1) * 360) / n - 90) * Math.PI / 180;
       return `M0 0L${(r * Math.cos(a0)).toFixed(1)} ${(r * Math.sin(a0)).toFixed(1)}A${r} ${r} 0 0 1 ${(r * Math.cos(a1)).toFixed(1)} ${(r * Math.sin(a1)).toFixed(1)}Z`;
@@ -841,6 +1350,7 @@
   function closeGame() { if (gameOpen()) closeSheet(); }
 
   async function showWheel(e) {
+    const WHEEL = wheelList();
     const w = WHEEL[e.seg];
     say(`${who(e.p)} 转动幸运转盘，停在“${w.b}”。`);
     if (!gameOpen() && !fast) gameView({ k: 'wheel', p: e.p }, false);
@@ -890,15 +1400,20 @@
 
   function pickButtons() {
     const sel = pick.sel;
+    if (pick.kind === 'raid') {
+      buttons([{ t: sel < 0 ? '先选一座城市' : `拆掉${SPACES[sel].n}`, main: true, off: sel < 0, go: () => dispatch({ type: 'raid', i: sel }) }]);
+      return;
+    }
     buttons([
       { t: sel < 0 ? '先选一站' : '飞过去', main: true, off: sel < 0, go: () => dispatch({ type: 'fly', to: sel }) },
+      pick.raid ? { t: `${SVG.raid}叫拆迁队`, go: () => dispatch({ type: 'raid-call' }) } : null,
       { t: '不飞了', go: () => dispatch({ type: 'fly', to: null }) },
-    ]);
+    ].filter(Boolean));
   }
   function endPick() {
     if (!pick) return;
     pick = null;
-    board.classList.remove('picking');
+    board.classList.remove('picking', 'raiding');
     cells.forEach((c) => c.classList.remove('can', 'sel'));
   }
 
@@ -1053,7 +1568,8 @@
       if (pick.opts.indexOf(i) < 0) return;
       pick.sel = i;
       cells.forEach((x, k) => x.classList.toggle('sel', k === i));
-      signSpace(i, view);
+      if (pick.kind === 'raid') signRaid(i, view); else signSpace(i, view);
+      fx('sfx', 'tick');
       pickButtons();
       return;
     }
@@ -1064,6 +1580,19 @@
     if (c && st) openPlayer(+c.dataset.p);
   });
   speedBtn.addEventListener('click', () => { setFast(!fast); save(); });
+  // sound: on unless turned off here (FX keeps it quiet until the first tap anyway)
+  const muteBtn = $('t-mute');
+  const setMute = (on) => {
+    fx('setMuted', !!on);
+    muteBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    muteBtn.setAttribute('aria-label', on ? '打开声音' : '关掉声音');
+    try { localStorage.setItem('zbmg.mute', on ? '1' : '0'); } catch (err) { /* fine */ }
+  };
+  let muted0 = false;
+  try { muted0 = localStorage.getItem('zbmg.mute') === '1'; } catch (err) { /* fine */ }
+  setMute(muted0);
+  muteBtn.addEventListener('click', () => { const on = muteBtn.getAttribute('aria-pressed') !== 'true'; setMute(on); if (!on) fx('sfx', 'coin'); });
+  if (reduced) fx('setReduced', true);
   $('t-menu').addEventListener('click', openMenu);
   $('t-stops').addEventListener('click', openStops);
 
@@ -1144,7 +1673,8 @@
       else if (st && !st.over && !busy && amHost()) step(); // someone dropped out or came back
     } else if (m.t === 'cfg' && !amHost()) {
       const c = m.cfg || {};
-      cfg = { n: [2, 3, 4].includes(c.n) ? c.n : cfg.n, humans: cfg.humans, rounds: [20, 30, 50, 0].includes(c.rounds) ? c.rounds : cfg.rounds };
+      cfg = { mode: c.mode === 'duel' ? 'duel' : 'classic', n: [2, 3, 4].includes(c.n) ? c.n : cfg.n, humans: cfg.humans, rounds: [20, 30, 50, 0].includes(c.rounds) ? c.rounds : cfg.rounds,
+        opp: cfg.opp, drounds: [12, 15, 20].includes(c.drounds) ? c.drounds : cfg.drounds };
       if (frame.dataset.mode === 'lobby') syncLobby();
     } else if (m.t === 'ev') {
       if (amHost() || typeof m.seq !== 'number' || m.seq <= net.seq) return;
@@ -1193,6 +1723,7 @@
     while (net.inbox.length) {
       const it = net.inbox.shift();
       if (!seat || it.from !== seat.cid || !it.a || typeof it.a !== 'object') continue;
+      stopClock();
       const evs = ZB.act(st, it.a);
       broadcast(evs); // even an empty answer tells the guest to look again
       playEvents(evs);
@@ -1202,25 +1733,27 @@
 
   // ----- the room in the lobby
   function syncRoom() {
-    const ppl = net.members.slice(0, 4);
-    if (cfg.n < ppl.length) cfg.n = Math.min(4, Math.max(2, ppl.length));
-    lobby.querySelectorAll('input').forEach((i) => { i.disabled = !amHost() || (i.name === 'n' && +i.value < ppl.length); });
+    const duel = cfg.mode === 'duel';
+    const ppl = net.members.slice(0, duel ? 2 : 4), n = duel ? 2 : cfg.n;
+    if (!duel && cfg.n < ppl.length) cfg.n = Math.min(4, Math.max(2, ppl.length));
+    lobby.querySelectorAll('input').forEach((i) => { i.disabled = !amHost() || (i.name === 'n' && +i.value < ppl.length) || (i.name === 'mode' && i.value === 'duel' && net.members.length > 2); });
+    lobby.dataset.mode = cfg.mode;
+    $('m-' + cfg.mode).checked = true;
     $('n' + cfg.n).checked = true;
     $('r' + cfg.rounds).checked = true;
+    $('d' + cfg.drounds).checked = true;
     lobby.querySelector('#lab-h').parentElement.hidden = true;
+    lobby.querySelector('#lab-o').parentElement.hidden = true;
     let line = lobby.querySelector('.room');
-    if (!line) { line = document.createElement('div'); line.className = 'room'; lobby.prepend(line); }
-    const others = ppl.length < cfg.n ? `，另有 ${cfg.n - ppl.length} 位电脑玩家` : '';
-    line.innerHTML = `<b>房间 ${net.code}</b><span>${net.on ? `${ppl.length} 人在线${others}` : '正在连接…'}</span>`;
-    const seats = Array.from({ length: cfg.n }, (_, p) => (ppl[p] ? { cid: ppl[p].cid, name: ppl[p].name } : { ai: true }));
+    if (!line) { line = document.createElement('div'); line.className = 'room'; lobby.querySelector('.modes').after(line); }
+    const others = ppl.length < n ? `，另有 ${n - ppl.length} 位电脑玩家` : '';
+    const watch = duel && net.members.length > 2 ? `，${net.members.length - 2} 人观战` : '';
+    line.innerHTML = `<b>房间 ${net.code}</b><span>${net.on ? `${ppl.length} 人在线${others}${watch}` : '正在连接…'}</span>`;
+    const seats = Array.from({ length: n }, (_, p) => (ppl[p] ? { cid: ppl[p].cid, name: ppl[p].name } : { ai: true }));
     nameSeats(seats);
-    buildCrew(seats.map((x) => ({ ai: !!x.ai })));
+    buildCrew(seats.map((x) => ({ ai: !!x.ai })), duel);
     chips.forEach((c, p) => { if (seats[p].cid === net.cid) c.querySelector('.who').insertAdjacentHTML('beforeend', '<i class="me">你</i>'); });
-    render({
-      cash: Array.from({ length: cfg.n }, (_, i) => RULES.startCash + i * RULES.seatBonus),
-      pos: new Array(cfg.n).fill(0), skip: new Array(cfg.n).fill(0), out: new Array(cfg.n).fill(false),
-      owner: new Array(N).fill(-1), level: new Array(N).fill(0), pot: RULES.potSeed, cur: -1, round: 0,
-    });
+    render(previewSnap(n, duel));
   }
   function roomButtons() {
     const invite = { t: '复制邀请', go: copyInvite };
@@ -1237,13 +1770,15 @@
 
   function startOnline() {
     if (!amHost()) return;
-    const ppl = net.members.slice(0, 4);
+    const duel = cfg.mode === 'duel';
+    const ppl = net.members.slice(0, duel ? 2 : 4);
     if (ppl.length < 2) return;
-    const n = Math.max(cfg.n, ppl.length);
+    const n = duel ? 2 : Math.max(cfg.n, ppl.length);
     net.seats = Array.from({ length: n }, (_, p) => (ppl[p] ? { cid: ppl[p].cid, name: ppl[p].name } : { ai: true }));
     nameSeats(net.seats);
     net.queue = []; net.inbox = [];
-    enter(ZB.newGame({ players: net.seats.map((x, p) => ({ name: names0[p], ai: !!x.ai })), rounds: cfg.rounds }), '大家从肯尼迪机场出发。');
+    const players = net.seats.map((x, p) => ({ name: names0[p], ai: !!x.ai }));
+    enter(ZB.newGame(duel ? { mode: 'duel', players, rounds: cfg.drounds } : { players, rounds: cfg.rounds }), duel ? '双人对决开始，从肯尼迪机场出发。' : '大家从肯尼迪机场出发。');
     sweep();
     const evs = ZB.begin(st);
     broadcast(evs, true);
@@ -1297,7 +1832,19 @@
   }
 
   // ------------------------------------------------------------------ lobby, start, finish
-  const lineup = () => Array.from({ length: cfg.n }, (_, i) => ({ name: SEATS[i].name, ai: i >= cfg.humans }));
+  const lineup = () => (cfg.mode === 'duel'
+    ? [{ name: SEATS[0].name, ai: false }, { name: SEATS[1].name, ai: cfg.opp !== 'hot' }]
+    : Array.from({ length: cfg.n }, (_, i) => ({ name: SEATS[i].name, ai: i >= cfg.humans })));
+  // what the board shows before a game starts
+  function previewSnap(n, duel) {
+    const z = {
+      cash: Array.from({ length: n }, (_, i) => RULES.startCash + i * RULES.seatBonus),
+      pos: new Array(n).fill(0), skip: new Array(n).fill(0), out: new Array(n).fill(false), shield: new Array(n).fill(0),
+      owner: new Array(N).fill(-1), level: new Array(N).fill(0), pot: RULES.potSeed, cur: -1, round: 0,
+    };
+    if (duel) { z.energy = new Array(n).fill(5); z.bounties = []; }
+    return z;
+  }
 
   function lobbyButtons() {
     if (net.want) { roomButtons(); return; }
@@ -1311,18 +1858,21 @@
 
   function syncLobby() {
     if (net.want) { syncRoom(); return; }
+    cfg = Object.assign({ mode: 'classic', opp: 'ai', drounds: 15 }, cfg);
     if (cfg.humans > cfg.n) cfg.humans = cfg.n;
     lobby.querySelectorAll('input[name="h"]').forEach((i) => { i.disabled = +i.value > cfg.n; });
+    lobby.dataset.mode = cfg.mode;
+    lobby.querySelector('#lab-o').parentElement.hidden = false;
+    $('m-' + cfg.mode).checked = true;
     $('n' + cfg.n).checked = true;
     $('h' + cfg.humans).checked = true;
     $('r' + cfg.rounds).checked = true;
-    const n = cfg.n;
-    buildCrew(lineup());
-    render({
-      cash: Array.from({ length: n }, (_, i) => RULES.startCash + i * RULES.seatBonus),
-      pos: new Array(n).fill(0), skip: new Array(n).fill(0), out: new Array(n).fill(false),
-      owner: new Array(N).fill(-1), level: new Array(N).fill(0), pot: RULES.potSeed, cur: -1, round: 0,
-    });
+    $('o-' + cfg.opp).checked = true;
+    $('d' + cfg.drounds).checked = true;
+    const duel = cfg.mode === 'duel', n = duel ? 2 : cfg.n;
+    buildCrew(lineup(), duel);
+    render(previewSnap(n, duel));
+    frame.dataset.final = '';
   }
 
   function showLobby() {
@@ -1330,6 +1880,7 @@
     st = null;
     busy = false;
     endPick();
+    frame.dataset.final = '';
     here(-1);
     frame.dataset.mode = 'lobby';
     post.hidden = true;
@@ -1337,6 +1888,8 @@
     signKey = '';
     logEl.innerHTML = pitchHTML;
     lobby.hidden = false;
+    bountiesEl.hidden = true; bountiesEl.innerHTML = ''; bountiesEl.dataset.k = '';
+    stopClock(); closeVictory();
     syncLobby();
     lobbyButtons();
   }
@@ -1346,6 +1899,9 @@
     if (t.name === 'n') cfg.n = +t.value;
     else if (t.name === 'h') cfg.humans = +t.value;
     else if (t.name === 'r') cfg.rounds = +t.value;
+    else if (t.name === 'mode') cfg.mode = t.value === 'duel' ? 'duel' : 'classic';
+    else if (t.name === 'o') cfg.opp = t.value === 'hot' ? 'hot' : 'ai';
+    else if (t.name === 'd') cfg.drounds = +t.value;
     if (net.want && amHost()) send({ t: 'cfg', cfg });
     syncLobby();
   });
@@ -1363,7 +1919,13 @@
     lobby.hidden = true;
     post.hidden = false;
     here(-1);
-    buildCrew(st.players);
+    stopClock(); closeVictory();
+    frame.dataset.final = '';
+    bountiesEl.innerHTML = ''; bountiesEl.dataset.k = '';
+    buildCrew(st.players, st.mode === 'duel');
+    bountiesEl.hidden = st.mode !== 'duel';
+    if (!keepStats) stats = newStats(st.players.length);
+    keepStats = false;
     render(ZB.snap(st));
     setRound(view);
     // the dice lie as they were last thrown
@@ -1372,8 +1934,10 @@
     say(note);
   }
 
+  let keepStats = false;
   function newGame() {
-    enter(ZB.newGame({ players: lineup(), rounds: cfg.rounds }), '大家从肯尼迪机场出发。');
+    const duel = cfg.mode === 'duel';
+    enter(ZB.newGame(duel ? { mode: 'duel', players: lineup(), rounds: cfg.drounds } : { players: lineup(), rounds: cfg.rounds }), duel ? '双人对决开始，从肯尼迪机场出发。' : '大家从肯尼迪机场出发。');
     sweep();
     playEvents(ZB.begin(st));
   }
@@ -1383,6 +1947,7 @@
     setFast(!!d.fast);
     clearTimeout(sweepTimer);
     board.classList.remove('sweep');
+    if (Array.isArray(d.stats) && d.stats.length === d.st.players.length) { stats = d.stats; keepStats = true; }
     enter(d.st, '接着上一局继续。');
     signTurn(st.wait ? st.wait.p : st.cur, false, view);
     step();
@@ -1403,20 +1968,74 @@
       kind: 'turn', g: 'var(--card)', b: `var(--p${win})`, tab: '旅行结束', title: `${SEATS[win].name}赢了`, pic: mine.length ? mine[0] : st.players[win].pos, badge: badge(win),
       html: `<ol class="rank" aria-label="${o.why === 'last' ? '其他人都破产了' : `走完 ${st.round} 回合，按现金加产业排名`}">${rows}</ol>`,
     });
+    let list;
     if (net.on) {
-      buttons(amHost()
+      list = amHost()
         ? [{ t: '再来一局', main: true, go: startOnline }, { t: '回到房间', go: () => { send({ t: 'reset' }); showLobby(); } }]
-        : [{ t: '等房主开新局', main: true, off: true, go: () => {} }, { t: '离开房间', go: leaveRoom }]);
-      return;
+        : [{ t: '等房主开新局', main: true, off: true, go: () => {} }, { t: '离开房间', go: leaveRoom }];
+    } else list = [{ t: '再来一局', main: true, go: newGame }, { t: '回到开始', go: showLobby }];
+    buttons(list);
+    showVictory(o, list);
+  }
+
+  // ------------------------------------------------------------------ the victory screen
+  let vic = null;
+  function closeVictory() { if (vic) { vic.remove(); vic = null; } }
+  function showVictory(o, list) {
+    closeVictory();
+    const win = o.rank[0].p, n = st.players.length, duel = isDuel();
+    const mineHere = !net.on ? !st.players[win].ai : decider(win) === 'me';
+    const anyHuman = st.players.some((q, p) => decider(p) === 'me');
+    const lost = anyHuman && !mineHere && (!duel || st.players.filter((q, p) => decider(p) === 'me').length === 1);
+    const why = o.why === 'monopoly' ? `垄断${(o.regions || []).map((g) => (REGIONS[g] ? REGIONS[g].n : g)).join('、')}，直接获胜` : o.why === 'last' ? (duel ? '对手破产，直接获胜' : '其他人都破产了') : `走完 ${st.round} 回合，身家最高`;
+    const best = Math.max(1, ...o.rank.map((r) => r.worth));
+    const z = stats || newStats(n);
+    const rowsStat = [
+      ['收过路费', (q) => money(z[q].tollIn)], ['最大一笔进账', (q) => money(z[q].best)], ['买下产业', (q) => z[q].buys + ' 处'],
+      ['经过起点', (q) => z[q].laps + ' 次'],
+    ].concat(duel ? [['完成悬赏', (q) => z[q].bounty + ' 个'], ['拆迁成功', (q) => z[q].raid + ' 次'], ['强行收购', (q) => z[q].buyout + ' 次'], ['最高倍率', (q) => 'x' + z[q].mult]] : [['旅行基金', (q) => money(z[q].pot)]]);
+    const order = o.rank.map((r) => r.p);
+    const head = `<tr><th></th>${order.map((q) => `<th style="--pc:var(--p${q})">${badge(q)}<span>${SEATS[q].name}</span></th>`).join('')}</tr>`;
+    const body = rowsStat.map(([t, f]) => `<tr><th>${t}</th>${order.map((q) => `<td>${f(q)}</td>`).join('')}</tr>`).join('');
+    vic = document.createElement('div');
+    vic.className = 'victory' + (lost ? ' lost' : '');
+    vic.setAttribute('role', 'dialog');
+    vic.setAttribute('aria-label', `${SEATS[win].name}赢了`);
+    vic.innerHTML = `<div class="vic-card" style="--pc:var(--p${win});--pd:var(--p${win}d)">`
+      + `<div class="vic-rib"><span>${lost ? '惜败' : '胜利'}</span></div>`
+      + `<div class="vic-hero"><span class="vic-rays"></span>${badge(win)}</div>`
+      + `<h2 class="vic-name">${SEATS[win].name}赢了</h2><p class="vic-why">${why}</p>`
+      + `<ol class="vic-rank">${o.rank.map((r, k) => `<li style="--pc:var(--p${r.p});--w:${r.out ? 4 : Math.max(6, Math.round((r.worth / best) * 100))}%"><span class="place">${k + 1}</span>${badge(r.p)}<span class="nm">${SEATS[r.p].name}</span><b class="amt" data-v="${r.out ? 0 : r.worth}">${r.out ? '破产' : '$0'}</b></li>`).join('')}</ol>`
+      + `<table class="vic-stats">${head}${body}</table>`
+      + `<div class="vic-btns"></div></div>`;
+    const bb = vic.querySelector('.vic-btns');
+    list.concat([{ t: '看棋盘', go: closeVictory }]).forEach((b) => {
+      const e = document.createElement('button');
+      e.type = 'button';
+      e.className = 'btn' + (b.main ? ' main' : '');
+      e.innerHTML = b.t; e.disabled = !!b.off;
+      e.addEventListener('click', () => { if (b.go !== closeVictory) closeVictory(); b.go(); });
+      bb.appendChild(e);
+    });
+    document.body.appendChild(vic);
+    // worth counts up, fireworks over the top
+    vic.querySelectorAll('.vic-rank .amt').forEach((el, k) => { const v = +el.dataset.v; if (v > 0) setTimeout(() => { if (!fx('countTo', el, 0, v, { ms: 1200 })) el.textContent = money(v); }, 350 + k * 180); });
+    fx('sfx', lost ? 'lose' : 'win');
+    if (!lost && !reduced) {
+      setTimeout(() => fx('sfx', 'fanfare'), 500);
+      const W = innerWidth, H = innerHeight;
+      [[0.2, 0.22], [0.8, 0.2], [0.5, 0.12], [0.3, 0.35], [0.7, 0.33]].forEach(([x, y], k) => setTimeout(() => { if (vic) fx('fireworks', W * x, H * y, 2); }, 300 + k * 450));
+      confetti(W / 2, H * 0.3, win, 70, 1.2);
     }
-    buttons([{ t: '再来一局', main: true, go: newGame }, { t: '回到开始', go: showLobby }]);
+    const first = bb.querySelector('.btn.main:not(:disabled)') || bb.querySelector('.btn');
+    if (first) first.focus({ preventScroll: true });
   }
 
   // ------------------------------------------------------------------ keeping a game between visits
   function save() {
     if (net.want) return; // an online game lives with the host and the server
     try {
-      if (st && !st.over) localStorage.setItem(SAVE_KEY, JSON.stringify({ st, fast, cfg }));
+      if (st && !st.over) localStorage.setItem(SAVE_KEY, JSON.stringify({ st, fast, cfg, stats }));
       else localStorage.removeItem(SAVE_KEY);
     } catch (err) { /* storage may be unavailable; the game still plays */ }
   }
