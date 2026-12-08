@@ -103,7 +103,34 @@ its buyout is weighed for ~0.6–1.7 s), and each round opens with a short 第 N
 
 ## Screenshots (`notes/ui-shots/`)
 
-(listed below)
+`m-` = phone 390×844, `d-` = desktop 1280×800 (one at 1920×1080), `online-` = two browsers through `wrangler dev`.
+All taken from real games with the merged engine and FX (downscaled, 128 colours).
+
+- `d-1920-duel.png`
+- `d-buyout.png`
+- `d-classic.png`
+- `d-duel-roll.png`
+- `d-final.png`
+- `d-lobby.png`
+- `d-raid-pick.png`
+- `d-victory.png`
+- `m-bounty-reward.png`
+- `m-buyout.png`
+- `m-classic-play.png`
+- `m-classic-victory.png`
+- `m-duel-roll.png`
+- `m-final-banner.png`
+- `m-fly-or-raid.png`
+- `m-hotseat-raid.png`
+- `m-lobby-duel.png`
+- `m-minigame.png`
+- `m-raid-pick.png`
+- `m-reduced-motion.png`
+- `m-rules-duel.png`
+- `m-victory-duel.png`
+- `online-guest-clock.png`
+- `online-host-sees-clock.png`
+- `online-room-guest.png`
 
 ## Known issues / decisions
 
