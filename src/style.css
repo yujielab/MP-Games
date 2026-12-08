@@ -746,3 +746,15 @@ b.win{display:inline-block;padding:0 .3em;border-radius:.3em;background:var(--ba
 .mp-c .zh{font-size:max(11px,.95em)}
 .sign .fcl{font-size:max(11px,.95em)}
 .fct{font-size:max(11px,.82em)}
+/* round 3 batch 2 */
+.sign .behind{color:var(--bad);background:#fff0ec;padding:0 .4em;border-radius:.35em}
+.sign .behind b{color:var(--bad)}
+.seg span.two{height:auto;min-height:2.6em;padding:.25em .15em}
+.seg span.two small{white-space:nowrap;line-height:1.2}
+.mp-tip{left:auto;right:0;transform:none}
+.mpill.coached{box-shadow:0 0 0 .16em var(--yellow),0 0 1.2em rgba(255,201,40,.9);animation:nudge 1s ease-in-out infinite}
+.coach-t{color:var(--gold)}
+.board.forecast .cell.mpc .top::after,.cell.mpc .top::after{box-shadow:inset 0 0 0 .24em var(--mc),0 0 1em #ffc928;animation:mpglow 1.4s ease-in-out infinite;background:rgba(255,201,40,.18)}
+@keyframes mpglow{50%{box-shadow:inset 0 0 0 .24em #ffc928,0 0 1.4em #ffc928}}
+.btn:has(> .tclock){padding-right:2.7em}
+.btn.tint{background:linear-gradient(color-mix(in srgb,var(--pc) 55%,#fff),var(--pc));color:var(--ink)}

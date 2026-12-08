@@ -177,7 +177,7 @@
 
   function render(s) {
     view = s;
-    const b = { owner: s.owner, level: s.level };
+    const b = { owner: s.owner, level: s.level, mode: s.mode };
     cells.forEach((c, i) => {
       if (!ZB.ownable(i)) return;
       const sp = SPACES[i], o = s.owner[i], park = sp.t === 'park';
@@ -429,7 +429,9 @@
   }
 
   function signSpace(i, s, note) {
-    const sp = SPACES[i], b = { owner: s.owner, level: s.level }, en = english(i), text = note || sp.d;
+    const sp = SPACES[i], b = { owner: s.owner, level: s.level, mode: s.mode }, en = english(i);
+    // in a duel's final phase Alaska costs a fine, not a turn
+    const text = note || (sp.t === 'snow' && s.mode === 'duel' && s.final ? `暴风雪封路。决胜时刻不停回合，改罚 ${money((ZB.DUEL && ZB.DUEL.finalSnowFine) || 200)} 进旅行基金。` : sp.d);
     if (ZB.ownable(i)) {
       const o = s.owner[i], park = sp.t === 'park', fee = park ? '门票' : '过路费';
       const facts = o < 0
@@ -483,7 +485,8 @@
     list.forEach((b) => {
       const e = document.createElement('button');
       e.type = 'button';
-      e.className = 'btn' + (b.main ? ' main' : '') + (b.cta ? ' cta' : '');
+      e.className = 'btn' + (b.main ? ' main' : '') + (b.cta ? ' cta' : '') + (b.tint != null ? ' tint' : '');
+      if (b.tint != null) e.style.setProperty('--pc', `var(--p${b.tint})`);
       e.innerHTML = b.t;
       e.disabled = !!b.off;
       e.addEventListener('click', b.go);
@@ -532,7 +535,7 @@
   // The title deed of a stop just bought: it turns over above the stop, comes forward, then flies into the buyer's chip.
   async function deed(p, i, s, mark) {
     if (reduced) { await pause(900); return; }
-    const sp = SPACES[i], park = sp.t === 'park', b = { owner: s.owner, level: s.level };
+    const sp = SPACES[i], park = sp.t === 'park', b = { owner: s.owner, level: s.level, mode: s.mode };
     const from = tops[i].getBoundingClientRect(), to = chips[p] && chips[p].getBoundingClientRect();
     const el = document.createElement('div');
     el.className = 'deed ' + tint(i);
@@ -1206,9 +1209,10 @@
     const left = Math.max(0, clock.end - Date.now());
     if (el.classList.contains('tclock')) el.dataset.left = Math.ceil(left / 1000);
     clock.ring = fx('ring', el, left) || null;
-    if (clock.ring && clock.ring.set) { try { clock.ring.set(left / DECIDE_MS); } catch (err) { /* fine */ } }
+    if (clock.ring && clock.ring.set) { try { clock.ring.set(left / (clock.total || DECIDE_MS)); } catch (err) { /* fine */ } }
   }
   const HOST_GRACE = 20000, ABSENT_GRACE = 10000, REACT_MS = 5000;
+  const reactMs = () => (hotseat() ? 8000 : REACT_MS); // on one screen the phone has to change hands first
   let waitSeq = 0; // counts replays on this device: a wait is the same wait until the next replay
   const clockKey = (w) => waitSeq + ':' + w.k + ':' + w.p;
   function startClock(onTimeout, ms, enforceMs, key, force) {
@@ -1218,12 +1222,13 @@
     clock.key = key || '';
     ms = ms || DECIDE_MS;
     clock.end = Date.now() + ms;
+    clock.total = ms;
     clock.last = 99;
     clockAttach();
     clock.tick = setInterval(() => {
       const left = clock.end - Date.now(), sec = Math.ceil(left / 1000);
       if (!clock.el || !clock.el.isConnected) { clock.el = null; clockAttach(); }
-      if (clock.ring && clock.ring.set) { try { clock.ring.set(Math.max(0, left) / DECIDE_MS); } catch (err) { /* fine */ } }
+      if (clock.ring && clock.ring.set) { try { clock.ring.set(Math.max(0, left) / (clock.total || DECIDE_MS)); } catch (err) { /* fine */ } }
       if (clock.el && (sec <= 10 || clock.el.classList.contains('tclock'))) { clock.el.dataset.left = Math.max(0, sec); clock.el.classList.toggle('hurry', sec <= 5); }
       clock.last = sec;
     }, 200);
@@ -1355,9 +1360,10 @@
       pickButtons();
     } else if (w.k === 'react') {
       signReact(w, s);
+      if (hotseat()) fx('toast', { title: `交给${SEATS[p].name}：要加价吗？`, items: [], tone: p ? 'blue' : 'red', who: { name: SEATS[p].name, color: `var(--p${p})` } });
       const cost = (ZB.DUEL && ZB.DUEL.reactCost) || 2, k = (ZB.DUEL && ZB.DUEL.reactFactor) || 1.5;
       buttons([
-        { t: `加价 ×${k}（${SVG.bolt}${cost}）`, main: true, go: () => dispatch({ type: 'react', yes: true }) },
+        { t: `加价 ×${k}（${SVG.bolt}${cost}）`, main: true, tint: p, go: () => dispatch({ type: 'react', yes: true }) },
         { t: '不加价', go: () => dispatch({ type: 'react', yes: false }) },
       ]);
     } else if (w.k === 'buyout') {
@@ -1383,7 +1389,7 @@
     // in a duel nobody can stall: when the clock runs out the computer makes this call
     if (isDuel()) {
       const id = run, at = w;
-      startClock(() => { if (id === run && !busy && st && st.wait === at) { if (w.k !== 'react') say(`${who(p)} 超时，电脑代为决定。`); dispatch(timeoutAct(st), true); } }, w.k === 'react' ? REACT_MS : DECIDE_MS, undefined, clockKey(w));
+      startClock(() => { if (id === run && !busy && st && st.wait === at) { if (w.k !== 'react') say(`${who(p)} 超时，电脑代为决定。`); dispatch(timeoutAct(st), true); } }, w.k === 'react' ? reactMs() : DECIDE_MS, undefined, clockKey(w));
       // tell the host this prompt is on screen now, so its backstop clock counts from here
       if (net.on && !amHost()) send({ t: 'act', a: { type: 'seen' }, seq: net.seq });
     }
@@ -1428,7 +1434,6 @@
     // energy about to overflow: the pill asks to be used
     pill.classList.toggle('nudge', full);
     if (full) pill.insertAdjacentHTML('beforeend', `<span class="mp-tip">能量快满了：x2 只要 ${MULT_COST[2]}⚡</span>`);
-    coachPill(pill);
     const draw = () => {
       pill.dataset.m = rollM;
       pill.querySelector('.mp-x').textContent = 'x' + rollM;
@@ -1442,6 +1447,8 @@
     pill.addEventListener('click', () => {
       coachDone();
       pill.classList.remove('nudge');
+      const tip = pill.querySelector('.mp-tip');
+      if (tip) tip.remove();
       const can = opts.filter(ok);
       rollM = can[(can.indexOf(rollM) + 1) % can.length] || 1;
       draw();
@@ -1457,6 +1464,7 @@
     });
     go.addEventListener('click', () => { const m = rollM; rollM = 1; coachDone(); clearForecast(); fx('sfx', 'dice'); dispatch({ type: 'roll', m }); });
     draw();
+    coachPill(pill);
     clockAttach();
   }
 
@@ -1482,20 +1490,32 @@
       c.classList.toggle('fc-good', good);
       c.style.setProperty('--fp', Math.min(1, 0.35 + x.p * 5).toFixed(2));
       if (bad || good) {
-        const v = Math.round(x.amt * (x.kind === 'toll' || x.kind === 'pot' || x.kind === 'lap' || x.kind === 'bounty' ? m : 1));
+        // the same formula as the engine's byMult: the multiplied part times m plus the fixed part
+        const v = stopAmt(x, m);
+        if (v == null) return;
         const t = document.createElement('span');
         t.className = 'fct';
-        t.textContent = (v < 0 ? '−' : '+') + money(Math.abs(v)).replace('$', '$');
+        t.textContent = (v < 0 ? '−' : '+') + money(Math.abs(v)) + (x.react ? ' ⚡' : '');
+        if (x.react) t.title = '对手可能加价 ×1.5';
         c.appendChild(t);
       }
     });
+  }
+  // a stop's cash at multiplier m: from the engine's split when it has one; otherwise only what is safe to say
+  function stopAmt(x, m) {
+    if (x.mp != null) return Math.round(m * x.mp + (x.fp || 0));
+    if (m === 1) return Math.round(x.amt);
+    return x.kind === 'toll' ? Math.round(x.amt * m) : null;
   }
   const kindName = (i) => (i === 0 ? '经过起点' : SPACES[i].t === 'pot' ? '旅行基金' : label(i));
   function forecastLine(f, m) {
     const b = f.byMult && f.byMult[m];
     if (!b) return '';
     const best = b.best > 0 ? `最好 <b>+${money(b.best)}</b>（${kindName(b.bestI)}）` : '最好 不赚不赔';
-    const worst = b.worst < 0 ? `最坏 <b>−${money(-b.worst)}</b>（${kindName(b.worstI)}${view && view.level[b.worstI] >= 3 ? '地标' : ''}）` : '最坏 不亏';
+    const ws = f.stops.find((x) => x.i === b.worstI);
+    const k = (ZB.DUEL && ZB.DUEL.reactFactor) || 1.5;
+    const rw = b.worstReact != null ? b.worstReact : ws && ws.react ? Math.round(b.worst * k / 5) * 5 : null;
+    const worst = b.worst < 0 ? `最坏 <b>−${money(-b.worst)}</b>（${kindName(b.worstI)}${view && view.level[b.worstI] >= 3 ? '地标' : ''}${rw != null && rw < b.worst ? `，被加价 −${money(-rw)}` : ''}）` : '最坏 不亏';
     return `x${m}：${best} · ${worst} · 安全 <b>${Math.round(b.safe * 100)}%</b>`;
   }
   function signForecast(p, m, f, again, aiNote) {
@@ -1515,11 +1535,13 @@
     let seen = false;
     try { seen = localStorage.getItem('zbmg.coach.pill') === '1'; } catch (err) { seen = true; }
     if (seen || !pill) return;
-    pill.insertAdjacentHTML('afterend', '<span class="coach" role="note">点这里加倍：这一步收到和付出的钱都 ×2 / ×3<i></i></span>');
+    pill.classList.add('coached');
+    const say0 = post.querySelector('.say p');
+    if (say0) say0.innerHTML = '<b class="coach-t">新手提示：点 GO 右边的倍率，这一步收到和付出的钱都 ×2 / ×3。</b>';
   }
   function coachDone() {
-    const c = btns.querySelector('.coach');
-    if (c) c.remove();
+    const c = btns.querySelector('.mpill.coached');
+    if (c) c.classList.remove('coached');
     try { localStorage.setItem('zbmg.coach.pill', '1'); } catch (err) { /* fine */ }
   }
 
@@ -1534,10 +1556,17 @@
       else setSign({ kind: 'plain', g: 'var(--paint)', tab: '航天中心', title: `${nm}在航天中心`, text: '可能飞往亮着的格子，也可能叫拆迁队拆你的一座城市。', pic: view.pos[w.p] });
     } else if (w.k === 'buyout') {
       const o = view.owner[w.i];
-      setSign({ kind: 'place', g: `var(--${SPACES[w.i].g})`, tab: '强行收购', title: `${nm} 想收购${decider(o) === 'me' ? '你' : SEATS[o].name}的${SPACES[w.i].n}`, en: english(w.i), pic: w.i,
-        text: `收购价 ${money(w.cost)}，钱给${decider(o) === 'me' ? '你' : SEATS[o].name}，建筑保留。${winsWith(view, w.p, w.i) ? '<b class="win">收购了就垄断获胜!</b>' : ''}` });
+      const you = decider(o) === 'me' && !hotseat() ? '你' : SEATS[o].name;
+      setSign({ kind: 'place', g: `var(--${SPACES[w.i].g})`, tab: '强行收购', title: `${nm} 想收购${you}的${SPACES[w.i].n}`, en: english(w.i), pic: w.i,
+        text: `${winsWith(view, w.p, w.i) ? '<b class="win">收购了就垄断获胜!</b> ' : ''}钱给${you}，建筑保留。`,
+        facts: `<span>收购价 <b>${money(w.cost)}</b></span><span>${nm}的现金 <b>${money(view.cash[w.p])}</b></span>` });
       here(w.i);
-    } else if (w.k === 'react') here(w.i);
+    } else if (w.k === 'react') {
+      here(w.i);
+      const k = (ZB.DUEL && ZB.DUEL.reactFactor) || 1.5, cost = (ZB.DUEL && ZB.DUEL.reactCost) || 2;
+      setSign({ kind: 'place', g: `var(--${SPACES[w.i].g || 'park'})`, tab: '加价', title: `${nm} 在考虑加价…`, en: english(w.i), pic: w.i,
+        text: `花 ${cost} 点能量，过路费 ×${k}：${money(w.amt)} 可能涨到 ${money(Math.round(w.amt * k / 5) * 5)}。` });
+    }
   }
 
   // ---- the computer's turn, shown: returns how long to show it (0: nothing special to show)
@@ -1573,8 +1602,8 @@
       }, 700);
       return 1700;
     }
-    if (w.k === 'buyout') { signBuyout(w, view); return 1500; }
-    if (w.k === 'react') return 600;
+    if (w.k === 'buyout') { awayPreview(w); return 1500; }
+    if (w.k === 'react') { awayPreview(w); return 700; }
     if (w.k === 'buy' || w.k === 'up') return 800;
     return 0;
   }
@@ -1605,9 +1634,10 @@
   // 加价 (R49): the owner may raise the toll the mover is about to pay
   function signReact(w, s) {
     const i = w.i, o = s.cur, k = (ZB.DUEL && ZB.DUEL.reactFactor) || 1.5, cost = (ZB.DUEL && ZB.DUEL.reactCost) || 2;
+    const hs = hotseat(), nm = SEATS[w.p].name;
     here(i);
-    setSign({ kind: 'place', g: `var(--${SPACES[i].g || 'park'})`, tab: '加价', title: `${SEATS[o].name}停在你的${SPACES[i].n}`, en: english(i), pic: i,
-      text: `花 ${cost} 点能量，这次过路费 ×${k}：从 ${money(w.amt)} 涨到 ${money(Math.round(w.amt * k / 5) * 5)}。5 秒内决定。`,
+    setSign({ kind: 'turn', g: 'var(--card)', b: `var(--p${w.p})`, badge: badge(w.p), tab: '加价', title: hs ? `${nm}：要加价吗？` : `${SEATS[o].name}停在你的${SPACES[i].n}`, en: hs ? `${SEATS[o].name}停在${SPACES[i].n}` : english(i), pic: i,
+      text: `花 ${cost} 点能量，这次过路费 ×${k}：从 ${money(w.amt)} 涨到 ${money(Math.round(w.amt * k / 5) * 5)}。${Math.round(reactMs() / 1000)} 秒内决定。`,
       facts: `<span>你的能量 <b>${(s.energy && s.energy[w.p]) || 0}</b></span>` });
   }
   // match point (R45): cities that would win a player the duel by monopoly
@@ -1618,7 +1648,7 @@
     const after = s.owner.slice(); after[i] = p;
     const mine = ZB.countRegion({ owner: after }, p, sp.g), size = ZB.regionSize(sp.g);
     const full = Object.keys(REGIONS).filter((g) => ZB.countRegion({ owner: after }, p, g) === ZB.regionSize(g)).length;
-    const b2 = { owner: after, level: s.level };
+    const b2 = { owner: after, level: s.level, mode: s.mode };
     const text = (winsWith(s, p, i) ? '<b class="win">收购这里就垄断获胜!</b> ' : '') + `买下${who(o)}的${LEVELS[lv]}，建筑保留，钱给${who(o)}。`;
     const facts = `<span>收购价 <b>${money(w.cost)}</b></span><span>${REGIONS[sp.g].n} <b>${mine}/${size}</b>${mine === size ? ' 凑齐!' : ''}</span>`
       + `<span>过路费 → <b>${money(ZB.toll(Object.assign({}, s, b2), i))}</b></span>${full >= 2 ? `<span>垄断 <b>${full}/3</b></span>` : ''}<span>现金 <b>${money(s.cash[p])}</b></span>`;
@@ -1774,7 +1804,7 @@
     return (d === 'chance' ? CHANCE : FATE).filter((c) => mode === 'duel' || !c.duel).length;
   };
   function openSpace(i) {
-    const sp = SPACES[i], s = view, b = { owner: s.owner, level: s.level };
+    const sp = SPACES[i], s = view, b = { owner: s.owner, level: s.level, mode: s.mode };
     let kind = 'plain', g = 'var(--paint)', pills = `<span class="pill soft">${sp.st}</span>`, body = '';
     if (sp.t === 'city') {
       const o = s.owner[i], k = o < 0 ? 1 : ZB.countRegion(b, o, sp.g);
@@ -1838,7 +1868,7 @@
 
   // The board shows pictures, not names, so the whole route is also there to read: every stop in travel order.
   function openStops() {
-    const s = view, b = { owner: s.owner, level: s.level };
+    const s = view, b = { owner: s.owner, level: s.level, mode: s.mode };
     const rows = SPACES.map((sp, i) => {
       const own = ZB.ownable(i), o = own ? s.owner[i] : -1, park = sp.t === 'park';
       const kind = sp.t === 'city' ? REGIONS[sp.g].n : park ? '国家公园' : DECK[sp.t] ? DECK[sp.t].tab : sp.t === 'fun' ? '小游戏' : sp.s || sp.st;
@@ -1850,8 +1880,18 @@
     openSheet(`<h3 class="plain">全部站点</h3><p class="fine">按出发后经过的顺序排列。右边的数字，没有主人时是售价，有主人时是过路费。点一行看大图和详情。</p><ol class="rows">${rows}</ol>`);
   }
 
+  // the duel numbers in the rules come from the engine, so the text never goes stale
+  function rulesHTML() {
+    const D = ZB.DUEL || {}, c = D.multCost || {};
+    const cbLap = (r) => { try { return ZB.newGame({ mode: 'duel', players: [{ name: 'a' }, { name: 'b' }], rounds: r }).comebackLap; } catch (err) { return 0; } };
+    const fr = (r) => (ZB.finalRounds ? ZB.finalRounds(r) : 3);
+    const v = { e0: D.energy0, eTurn: D.energyTurn, eMax: D.energyMax, m2: c[2], m3: c[3], m5: c[5], potUp: D.potUp, f20: fr(20), f30: fr(30), f40: fr(40),
+      fToll: D.finalToll, fLap: D.finalLap, fine: D.finalSnowFine, cbPct: Math.round((D.comeback || 0.8) * 100), cbGap: D.comebackGap, cbE: D.comebackEnergy,
+      cb20: cbLap(20), cb30: cbLap(30), cb40: cbLap(40), lap: D.lap || RULES.lap, seat: D.seatBonus != null ? D.seatBonus : RULES.seatBonus, rCost: D.reactCost, rK: D.reactFactor };
+    return $('rules').innerHTML.replace(/\{\{(\w+)\}\}/g, (m, k) => (v[k] == null ? '?' : typeof v[k] === 'number' && v[k] >= 1000 ? Number(v[k]).toLocaleString('en-US') : v[k]));
+  }
   function openRules() {
-    openSheet($('rules').innerHTML);
+    openSheet(rulesHTML());
   }
 
   function openMenu() {
@@ -2222,7 +2262,11 @@
       pos: new Array(n).fill(0), skip: new Array(n).fill(0), out: new Array(n).fill(false), shield: new Array(n).fill(0),
       owner: new Array(N).fill(-1), level: new Array(N).fill(0), pot: RULES.potSeed, cur: -1, round: 0,
     };
-    if (duel) { z.energy = new Array(n).fill(5); z.bounties = []; }
+    if (duel) {
+      const D = ZB.DUEL || {};
+      z.cash = Array.from({ length: n }, (_, i) => (D.startCash || RULES.startCash) + i * (D.seatBonus != null ? D.seatBonus : RULES.seatBonus));
+      z.energy = new Array(n).fill(D.energy0 || 5); z.bounties = []; z.mode = 'duel';
+    }
     return z;
   }
 
@@ -2369,6 +2413,8 @@
     here(-1);
     chips.forEach((c) => c.classList.remove('cur'));
     frame.dataset.mode = 'over';
+    chips.forEach((c) => c.classList.remove('mp'));
+    cells.forEach((c) => c.classList.remove('mpc'));
     // the winner's card shows the best thing they own, with everyone's final worth beside it
     const mine = ZB.owned(st, win).sort((a, b) => ZB.toll(st, b) - ZB.toll(st, a));
     const rows = o.rank.map((r, k) =>
@@ -2383,17 +2429,14 @@
         ? [{ t: '再来一局', main: true, go: startOnline }, { t: '回到房间', go: () => { send({ t: 'reset' }); showLobby(); } }]
         : [{ t: '等房主开新局', main: true, off: true, go: () => {} }, { t: '离开房间', go: leaveRoom }];
     } else list = [{ t: '再来一局', main: true, go: newGame }, { t: '回到开始', go: showLobby }];
-    buttons(list);
-    // a duel settles with both worths counting up side by side and the margin stamped, then the card
-    const id = run;
+    // a duel settles with both worths counting up side by side and the margin stamped, then the card; the buttons
+    // come with the card, so nothing can be pressed during the tally
+    buttons([]);
+    const id = run, done = () => { if (id === run && st && st.over) { buttons(list); showVictory(o, list); } };
     if (isDuel() && o.rank.length > 1 && !reduced) {
-      const w = (p) => (o.worth && o.worth[p] != null ? o.worth[p] : (o.rank.find((r) => r.p === p) || {}).worth || 0);
-      const a = o.rank[0].p, b = o.rank[1].p, margin = o.margin != null ? o.margin : w(a) - w(b);
-      const side = (p) => ({ name: SEATS[p].name, color: `var(--p${p})`, amount: w(p) });
-      const total = w(a) + w(b) || 1;
-      upTo(fx('tally', { left: side(0), right: side(1), margin, title: o.why === 'monopoly' ? '垄断!' : o.why === 'last' ? '破产!' : margin < total * 0.1 ? `险胜 ${money(margin)}` : `大胜 ${money(margin)}` }), 2400)
-        .then(() => { if (id === run && st && st.over) showVictory(o, list); });
-    } else showVictory(o, list);
+      const v = verdict(o), side = (p) => ({ name: SEATS[p].name, color: `var(--p${p})`, amount: v.worth(p) });
+      upTo(fx('tally', { left: side(0), right: side(1), margin: Math.abs(v.margin), winner: v.tie ? null : v.win === 0 ? 'left' : 'right', stamp: v.stamp, title: '终局结算' }), 2400).then(done);
+    } else done();
   }
 
   // ------------------------------------------------------------------ the victory screen
@@ -2406,21 +2449,27 @@
     if (e) return { tollIn: e.tollsIn || 0, best: e.biggest || 0, laps: e.laps || 0, bounty: e.bounties || 0, raid: e.raids || 0, blocks: e.blocks || 0, buyout: e.buyouts || 0, mult: e.maxMult || 1, reacts: e.reacts || 0, eng: true };
     return (stats && stats[p]) || newStats(st.players.length)[0];
   }
+  // one verdict for the tally and the card: who won, by how much, and the word for it
+  function verdict(o) {
+    const worth = (p) => (o.worth && o.worth[p] != null ? o.worth[p] : (o.rank.find((r) => r.p === p) || {}).worth || 0);
+    const win = o.rank[0].p, second = o.rank[1] ? o.rank[1].p : -1;
+    const margin = second >= 0 ? worth(win) - worth(second) : 0;
+    const tie = o.why === 'rounds' && second >= 0 && margin === 0;
+    const close = o.why === 'rounds' && !tie && margin < Math.max(300, 0.08 * Math.max(worth(win), second >= 0 ? worth(second) : 0));
+    const stamp = o.why === 'monopoly' ? '垄断' : o.why === 'last' ? '破产' : tie ? '平局' : close ? `险胜 ${money(margin)}` : `大胜 ${money(margin)}`;
+    return { worth, win, second, margin, tie, close, stamp };
+  }
   function showVictory(o, list) {
     closeVictory();
     const win = o.rank[0].p, duel = isDuel();
     const mine = st.players.map((q, p) => decider(p) === 'me');
     const seated = mine.some(Boolean), solo = mine.filter(Boolean).length === 1;
     const lost = seated && solo && !mine[win];
-    const worth = (p) => (o.worth && o.worth[p] != null ? o.worth[p] : (o.rank.find((r) => r.p === p) || {}).worth || 0);
-    const second = o.rank[1] ? o.rank[1].p : -1;
-    const margin = o.margin != null ? o.margin : second >= 0 ? worth(win) - worth(second) : 0;
-    const total = o.rank.reduce((a, r) => a + (r.out ? 0 : worth(r.p)), 0) || 1;
-    const close = o.why === 'rounds' && margin < total * 0.1;
+    const { worth, second, margin, tie, close } = verdict(o);
     // the ribbon says how it ended: a monopoly, a narrow or a big win, a narrow or a clear loss; a spectator sees 终局
-    const rib = !seated ? '终局' : o.why === 'monopoly' ? (lost ? '被垄断' : '垄断胜利') : lost ? (close ? '惜败' : '落败') : close ? '险胜' : o.why === 'last' ? '完胜' : '大胜';
+    const rib = !seated ? '终局' : tie ? '平局' : o.why === 'monopoly' ? (lost ? '被垄断' : '垄断胜利') : lost ? (close ? '惜败' : '落败') : close ? '险胜' : o.why === 'last' ? '完胜' : '大胜';
     const why = o.why === 'monopoly' ? `垄断${(o.regions || []).map((g) => (REGIONS[g] ? REGIONS[g].n : g)).join('、')}，直接获胜` : o.why === 'last' ? (duel ? '对手破产，直接获胜' : '其他人都破产了')
-      : `走完 ${st.round} 回合，${second >= 0 ? (lost ? (close ? `只差 ${money(margin)}！` : `落后 ${money(margin)}`) : `领先 ${money(margin)}`) : '身家最高'}`;
+      : `走完 ${st.round} 回合，${tie ? '身家完全相同' : second >= 0 ? (lost ? (close ? `只差 ${money(margin)}！` : `落后 ${money(margin)}`) : `领先 ${money(margin)}`) : '身家最高'}`;
     const best = Math.max(1, ...o.rank.map((r) => worth(r.p)));
     const z = st.players.map((q, p) => statsOf(p));
     const owned = (q) => ZB.owned(st, q).length;
