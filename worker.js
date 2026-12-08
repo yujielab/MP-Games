@@ -16,6 +16,13 @@ const clean = (s, n) => String(s || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim()
 
 import PAGE from './public/index.html';
 
+// a cheap content hash of the page (FNV-1a), fixed for the lifetime of a deployment
+const ETAG = (() => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < PAGE.length; i++) { h ^= PAGE.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return `"${(h >>> 0).toString(36)}-${PAGE.length.toString(36)}"`;
+})();
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -26,7 +33,11 @@ export default {
     }
     if (url.pathname === '/health') return new Response('ok');
     if (url.pathname === '/' || url.pathname === '/index.html') {
-      return new Response(req.method === 'HEAD' ? null : PAGE, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+      // the page is a few hundred KB with its fonts inlined: browsers revalidate and get a 304 when nothing changed
+      const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: ETAG };
+      const seen = (req.headers.get('If-None-Match') || '').split(',').map((x) => x.trim().replace(/^W\//, ''));
+      if (seen.includes(ETAG)) return new Response(null, { status: 304, headers });
+      return new Response(req.method === 'HEAD' ? null : PAGE, { headers });
     }
     return new Response('Not found', { status: 404 });
   },
