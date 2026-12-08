@@ -979,6 +979,9 @@
         render(s);
         break;
       }
+      case 'bounty-progress':
+        render(s);
+        break;
       case 'bounty-new':
         if (e.expired) {
           const old = bountiesEl.children[e.b];
@@ -1424,7 +1427,7 @@
       html = `${head}<div class="game g-quiz"><div class="pv qpic">${art(q.i)}</div><p class="qq">${q.q}</p><div class="opts">${w.opts.map((o, k) => `<button type="button" class="btn opt-a" data-ans="${k}"${human ? '' : ' disabled'}>${q.a[o]}</button>`).join('')}</div>${human ? `<p class="gres">答对得 ${money(QUIZ_PRIZE)}。</p>` : thinking}</div>`;
     } else if (w.k === 'hilo') {
       const rule = w.stake ? `押金 ${money(w.stake)}。猜对一次奖金翻倍，猜错押金归旅行基金。` : `免费玩。第一次猜对得 ${money(HILO.first)}，之后每猜对一次翻倍，猜错就什么也没有。`;
-      const can = human ? `<div class="row3"><button type="button" class="btn main" data-g="hi">比它大</button><button type="button" class="btn main" data-g="lo">比它小</button>${w.step > 0 ? `<button type="button" class="btn" data-g="stop">收手 <b>${money(w.win)}</b></button>` : ''}</div>` : '';
+      const can = human ? `<div class="row3"><button type="button" class="btn main" data-g="hi">比它大</button><button type="button" class="btn main" data-g="lo">比它小</button>${w.step > 0 ? `<button type="button" class="btn" data-g="stop">收手 <b>${money(w.pay != null ? w.pay : w.win)}</b></button>` : ''}</div>` : '';
       html = `${head}<div class="game g-hilo"><p class="fine">下一张牌比这张大，还是比这张小？最多猜 ${HILO.steps} 次，A 最小，K 最大，点数相同的重发。${rule}</p>`
         + `<div class="table">${playing(w.card, w.step, 'cur')}${playing(1, 0, 'back')}</div><p class="gres">${w.step ? `已经猜对 ${w.step} 次，现在的奖金 ${money(w.win)}。` : w.stake ? `现在的奖金 ${money(w.win)}。` : '还没开始。'}</p>${can || thinking}</div>`;
     }
@@ -1482,7 +1485,7 @@
       sheetBody.querySelectorAll('[data-g]').forEach((b) => { b.disabled = true; });
       const back = sheetBody.querySelector('.pc.back') || sheetBody.querySelector('.table .pc:last-child');
       if (back) back.outerHTML = playing(e.to, e.step, 'flip ' + (e.ok ? 'ok' : 'no'));
-      setGameResult(e.ok ? (e.done ? `猜对了！${e.step} 次全中，奖金 ${money(e.win)}。` : `猜对了，奖金涨到 ${money(e.win)}。`) : `翻出 ${face(e.to)}，猜错了${e.stake ? `，押金 ${money(e.stake)} 进了旅行基金` : ''}。`, e.ok);
+      setGameResult(e.ok ? (e.done ? `猜对了！${e.step} 次全中，奖金 ${money(e.win)}。` : `猜对了，奖金涨到 ${money(e.pay != null ? e.pay : e.win)}。`) : `翻出 ${face(e.to)}，猜错了${e.stake ? `，押金 ${money(e.stake)} 进了旅行基金` : ''}。`, e.ok);
       await pause(e.done ? 900 : 1100);
       if (e.done && !e.ok) { await pause(500); closeGame(); }
     }
