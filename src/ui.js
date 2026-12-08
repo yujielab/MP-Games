@@ -45,13 +45,16 @@
   const D_OPTS = (ZB.DUEL && ZB.DUEL.roundOptions) || [20, 25, 30], D_DEF = (ZB.DUEL && ZB.DUEL.rounds) || 25;
   let cfg = { mode: 'classic', n: 3, humans: 1, rounds: 30, opp: 'ai', drounds: D_DEF };
   let fast = false, busy = false, run = 0, pick = null, chips = [], history = [], lastFocus = null, signKey = '', sweepTimer = 0;
+  let curEv = '', curAt = 0;
   let duelView = false, shownRound = 0, comeback = [false, false];
   const cameBack = (s, p) => { const a = worthOf(s, p), b = worthOf(s, 1 - p); return a < b; }; // the board is dressed for a duel (in a duel game, or the lobby has duel picked)
   let stats = null;     // what happened this game, for the victory screen
-  const pause = (ms) => raw(fast ? ms * 0.35 : ms);
+  // an online guest with more moves already waiting replays quicker until it has caught up
+  const behind = () => net.on && net.queue.length > 0;
+  const pause = (ms) => raw(fast || behind() ? ms * 0.35 : ms);
   const isDuel = () => !!(st && st.mode === 'duel');
   // an effect may run long; the game only waits for it so long
-  const upTo = (pr, ms) => Promise.race([Promise.resolve(pr).catch(() => {}), raw(fast ? ms * 0.5 : ms)]);
+  const upTo = (pr, ms) => Promise.race([Promise.resolve(pr).catch(() => {}), raw(fast || behind() ? ms * 0.5 : ms)]);
   // FX is another layer: any call to it must never stop the game
   const fx = (name, ...args) => { try { const f = window.FX && FX[name]; return f ? f.apply(FX, args) : undefined; } catch (err) { return undefined; } };
   const SVG = {
@@ -357,7 +360,9 @@
     void board.offsetWidth;
     board.classList.add('sweep');
     clearTimeout(sweepTimer);
-    sweepTimer = setTimeout(() => board.classList.remove('sweep'), 1700);
+    // ?debug: a read-only look at the replay state, for automated tests
+  if (/[?&]debug\b/.test(location.search)) window.__zbui = () => ({ busy, run, seq: net.seq, queue: net.queue.length, inbox: net.inbox.length, host: amHost(), wait: st && st.wait, round: st && st.round, clock: clock.end ? clock.end - Date.now() : 0, ev: curEv, evFor: Date.now() - curAt, sheet: !sheet.hidden && sheetBody.textContent.slice(0, 30), fx: Array.from(document.querySelectorAll('[class^="fx-"]')).map((x) => x.className).slice(0, 6) });
+  sweepTimer = setTimeout(() => board.classList.remove('sweep'), 1700);
   }
 
   function say(html) {
@@ -1069,7 +1074,9 @@
     if (!sheet.hidden && sheetBody.querySelector('[data-sell]') && !(st.wait && st.wait.k === 'raise')) closeSheet();
     for (const e of evs) {
       if (id !== run) return;
-      await show(e);
+      // one event that fails to draw must never freeze the game: report it and carry on
+      curEv = e && e.t; curAt = Date.now();
+      try { await show(e); } catch (err) { try { console.error('show ' + (e && e.t), err); } catch (x) { /* fine */ } if (e && e.s) { try { render(e.s); } catch (x) { /* fine */ } } }
     }
     if (id !== run) return;
     busy = false;
@@ -1118,7 +1125,8 @@
     clock.ring = fx('ring', el, left) || null;
     if (clock.ring && clock.ring.set) { try { clock.ring.set(left / DECIDE_MS); } catch (err) { /* fine */ } }
   }
-  function startClock(onTimeout, ms) {
+  const HOST_GRACE = 20000;
+  function startClock(onTimeout, ms, enforceMs) {
     stopClock();
     ms = ms || DECIDE_MS;
     clock.end = Date.now() + ms;
@@ -1131,7 +1139,8 @@
       if (clock.el && (sec <= 10 || clock.el.classList.contains('tclock'))) { clock.el.dataset.left = Math.max(0, sec); clock.el.classList.toggle('hurry', sec <= 5); }
       clock.last = sec;
     }, 200);
-    clock.timer = setTimeout(() => { stopClock(); onTimeout(); }, ms);
+    if (enforceMs !== 0) clock.timer = setTimeout(() => { stopClock(); onTimeout(); }, enforceMs || ms);
+    else clock.timer = setTimeout(() => { clearInterval(clock.tick); if (clock.el) clock.el.dataset.left = 0; }, ms);
   }
 
   // Decide what happens next: a person's prompt, or a computer move.
@@ -1153,14 +1162,15 @@
       if (game && !fast) gameView(w, false);
       if (w.k === 'pick') showChoice(w);
       if (isDuel()) {
-        // everyone sees the clock; the host makes the call when it runs out (a little later, so the guest's own call wins)
+        // everyone sees the clock. The guest's own device makes the call at 0; the host only steps in after a grace
+        // period (a guest may still be replaying the last moves, or may have dropped out)
         const id = run, at = net.seq;
         startClock(() => {
           if (id !== run || busy || !st || !st.wait || !amHost() || decider(st.wait.p) !== 'away' || net.seq !== at) return;
           const evs = ZB.act(st, ZB.ai(st));
           broadcast(evs);
           playEvents(evs);
-        }, DECIDE_MS + (amHost() ? 1500 : 0));
+        }, DECIDE_MS, amHost() ? DECIDE_MS + HOST_GRACE : 0);
       }
       if (amHost()) drain();
       return;
@@ -1439,9 +1449,9 @@
       const g = sheetBody.querySelector('.wheel .spin'), deg = 360 / WHEEL.length;
       // whole turns, then stop with the chosen slice under the pointer, not quite in its middle
       const turn = 360 * (fast ? 3 : 5) + 360 - (e.seg + 0.5) * deg + (Math.random() - 0.5) * deg * 0.6; // each game draws a fresh wheel at 0
-      const dur = reduced ? 0 : fast ? 1200 : 2800;
-      g.style.transition = `transform ${dur}ms cubic-bezier(.15,.7,.2,1)`;
-      g.style.transform = `rotate(${turn}deg)`;
+      const dur = reduced || !g ? 0 : fast ? 1200 : 2800;
+      if (g) g.style.transition = `transform ${dur}ms cubic-bezier(.15,.7,.2,1)`;
+      if (g) g.style.transform = `rotate(${turn}deg)`;
       await raw(dur + 150);
       setGameResult(`停在“${w.b}”。`, w.k !== 'pay' && w.k !== 'none');
       await pause(1000);
@@ -1470,8 +1480,8 @@
     if (!gameOpen() && !fast) gameView({ k: 'hilo', p: e.p, card: e.from, win: 0, step: e.step - 1, stake: e.stake }, false);
     if (gameOpen()) {
       sheetBody.querySelectorAll('[data-g]').forEach((b) => { b.disabled = true; });
-      const back = sheetBody.querySelector('.pc.back');
-      back.outerHTML = playing(e.to, e.step, 'flip ' + (e.ok ? 'ok' : 'no'));
+      const back = sheetBody.querySelector('.pc.back') || sheetBody.querySelector('.table .pc:last-child');
+      if (back) back.outerHTML = playing(e.to, e.step, 'flip ' + (e.ok ? 'ok' : 'no'));
       setGameResult(e.ok ? (e.done ? `猜对了！${e.step} 次全中，奖金 ${money(e.win)}。` : `猜对了，奖金涨到 ${money(e.win)}。`) : `翻出 ${face(e.to)}，猜错了${e.stake ? `，押金 ${money(e.stake)} 进了旅行基金` : ''}。`, e.ok);
       await pause(e.done ? 900 : 1100);
       if (e.done && !e.ok) { await pause(500); closeGame(); }
