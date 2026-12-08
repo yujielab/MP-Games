@@ -497,7 +497,7 @@ window.FX = (() => {
     if (bannerNow) bannerNow.cut();
     const el = h('fx-banner b-' + tone);
     el.innerHTML = '<div class="fx-bn-band"><i class="fx-bn-sheen"></i>' + '<i class="fx-streak"></i>'.repeat(6)
-      + `<div class="fx-bn-t${disp(text)}"><span class="fx-bn-s">${esc(text)}</span><span class="fx-bn-f">${esc(text)}</span></div>${o.sub ? `<div class="fx-bn-sub${disp(o.sub)}">${esc(o.sub)}</div>` : ''}</div>`;
+      + `<div class="fx-bn-t${disp(text, 'ZB Logo')}"><span class="fx-bn-s">${esc(text)}</span><span class="fx-bn-f">${esc(text)}</span></div>${o.sub ? `<div class="fx-bn-sub${disp(o.sub)}">${esc(o.sub)}</div>` : ''}</div>`;
     const band = el.firstChild, t = band.querySelector('.fx-bn-t'), sub = band.querySelector('.fx-bn-sub');
     const hold = o.ms ? D(o.ms) : D(1100), inMs = D(380), outMs = D(320);
     let cut = false, cutter = null;
@@ -567,7 +567,7 @@ window.FX = (() => {
     const card = wrap.querySelector('.fx-card-in');
     const cw = Math.min(250, innerWidth * 0.68);
     wrap.style.setProperty('--cw', cw + 'px');
-    const flyIn = D(380), flip = D(480), hold = D(o.hold != null ? o.hold : 750), out = D(300);
+    const flyIn = D(320), flip = D(460), hold = D(o.hold != null ? o.hold : 750), out = D(300);
     sfx('whoosh');
     let skip = null;
     const skipP = new Promise((r) => { skip = r; });
@@ -577,7 +577,9 @@ window.FX = (() => {
       await anim(card, [{ transform: 'translateY(70vh) rotate(-24deg) rotateY(180deg) scale(.5)' }, { transform: 'translateY(-14px) rotate(3deg) rotateY(180deg) scale(1.03)', offset: 0.75 }, { transform: 'translateY(0) rotate(0deg) rotateY(180deg) scale(1)' }], { duration: flyIn, easing: ease.out });
       sfx('card');
       // anticipation: a small squash before the turn
-      await anim(card, [{ transform: 'rotateY(180deg) scale(1)' }, { transform: 'rotateY(180deg) scale(.94,1.04)', offset: 0.18 }, { transform: 'rotateY(80deg) scale(1.12)', offset: 0.55 }, { transform: 'rotateY(-12deg) scale(1.08)', offset: 0.8 }, { transform: 'rotateY(0deg) scale(1)' }], { duration: flip, easing: 'cubic-bezier(.45,0,.3,1)' });
+      const flipP = anim(card, [{ transform: 'rotateY(180deg) scale(1)' }, { transform: 'rotateY(180deg) scale(.94,1.04)', offset: 0.18 }, { transform: 'rotateY(80deg) scale(1.12)', offset: 0.55 }, { transform: 'rotateY(-12deg) scale(1.08)', offset: 0.8 }, { transform: 'rotateY(0deg) scale(1)' }], { duration: flip, easing: 'cubic-bezier(.45,0,.3,1)' });
+      // the amount starts popping as soon as the face turns toward us, so it is readable right after the flip
+      await wait(flip * 0.6);
       sfx('pop');
       const rays = wrap.querySelector('.fx-card-rays');
       anim(rays, [{ opacity: 0, transform: 'scale(.5) rotate(0deg)' }, { opacity: 0.85, transform: 'scale(1) rotate(30deg)', offset: 0.3 }, { opacity: 0.5, transform: 'scale(1.05) rotate(90deg)' }], { duration: hold + out, easing: 'ease-out' });
@@ -587,15 +589,16 @@ window.FX = (() => {
       const av = wrap.querySelector('.fx-card-a');
       if (av) {
         const sp = av.firstChild;
-        anim(av, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1.3)', opacity: 1, offset: 0.45 }, { transform: 'scale(.95)', offset: 0.75 }, { transform: 'scale(1)', opacity: 1 }], { duration: D(420), easing: ease.out });
-        countTo(sp, 0, Math.abs(amt), { ms: 520, format: (v) => (neg ? '-' : '+') + money(v) });
-        if (!neg) setTimeout(() => sfx('coins'), D(120)); else sfx('lose');
+        anim(av, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1.35)', opacity: 1, offset: 0.45 }, { transform: 'scale(.95)', offset: 0.75 }, { transform: 'scale(1)', opacity: 1 }], { duration: D(380), easing: ease.out });
+        countTo(sp, Math.abs(amt) * 0.4, Math.abs(amt), { ms: 380, format: (v) => (neg ? '-' : '+') + money(v) });
+        if (!neg) setTimeout(() => sfx('coins'), D(100)); else sfx('lose');
       }
       const m = wrap.querySelector('.fx-card-m');
       if (m) {
-        setTimeout(() => sfx('pop'), D(560));
-        anim(m, [{ transform: 'scale(3) rotate(-30deg)', opacity: 0 }, { transform: 'scale(3) rotate(-30deg)', opacity: 0, offset: 0.5 }, { transform: 'scale(.9) rotate(-6deg)', opacity: 1, offset: 0.8 }, { transform: 'scale(1) rotate(-8deg)', opacity: 1 }], { duration: D(700), easing: ease.out });
+        setTimeout(() => sfx('pop'), D(330));
+        anim(m, [{ transform: 'scale(3) rotate(-30deg)', opacity: 0 }, { transform: 'scale(3) rotate(-30deg)', opacity: 0, offset: 0.4, easing: 'cubic-bezier(.5,0,.9,.5)' }, { transform: 'scale(.88) rotate(-6deg)', opacity: 1, offset: 0.72, easing: 'ease-out' }, { transform: 'scale(1.08) rotate(-9deg)', offset: 0.86 }, { transform: 'scale(1) rotate(-8deg)', opacity: 1 }], { duration: D(520), easing: 'linear' });
       }
+      await flipP;
       await Promise.race([wait(hold), skipP]);
       anim(rays, [{ opacity: 0.5 }, { opacity: 0 }], { duration: out });
       anim(wrap, [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], { duration: out });
@@ -615,7 +618,7 @@ window.FX = (() => {
     }
     const wrap = h('fx-shield');
     wrap.innerHTML = '<i class="fx-dim"></i><i class="fx-rays fx-sh-rays"></i>'
-      + `<div class="fx-rib fx-sh-rib"><span class="${disp('新防护罩!')}">新防护罩!</span></div>`
+      + `<div class="fx-rib fx-sh-rib"><span class="${disp('新防护罩!', 'ZB Logo')}">新防护罩!</span></div>`
       + `<div class="fx-case"><i class="fx-case-glass"></i><div class="fx-emb">${ICON.shield}</div><i class="fx-case-clip"><i class="fx-case-shine"></i></i><i class="fx-case-base"></i></div>`
       + (o.count ? `<div class="fx-sh-n${disp('防护罩')}">防护罩 ×${o.count | 0}</div>` : '');
     wrap.style.pointerEvents = 'auto';
@@ -746,7 +749,7 @@ window.FX = (() => {
     box.setAttribute('aria-labelledby', id);
     const auto = +o.auto > 0 ? +o.auto : 0;
     box.innerHTML = '<i class="fx-dim"></i><i class="fx-rays fx-rw-rays"></i><div class="fx-rw-box">'
-      + `<div class="fx-rib"><span id="${id}" class="${disp(ribbon)}">${esc(ribbon)}</span></div>`
+      + `<div class="fx-rib"><span id="${id}" class="${disp(ribbon, 'ZB Logo')}">${esc(ribbon)}</span></div>`
       + (title ? `<div class="fx-rw-title${disp(title)}">${esc(title)}</div>` : '')
       + `<div class="fx-rw-items n${items.length}">${items.map(itemHTML).join('')}</div>`
       + `<button type="button" class="fx-rw-btn${disp(o.button || '收取')}"><span>${esc(o.button || '收取')}</span>${auto ? '<i class="fx-rw-auto"></i>' : ''}</button>`
