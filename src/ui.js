@@ -275,12 +275,13 @@
 
   // ------------------------------------------------------------------ bounties (duel)
   const BOUNTY = {
-    toll: { t: '收一次过路费', pic: 29 }, lap: { t: '经过起点', pic: 0 }, buy: { t: '买下 2 处产业', pic: 1 },
-    up: { t: '升级一次城市', pic: 21 }, double: { t: '掷出对子', pic: 18 }, big: { t: '一次掷出 10 点以上', pic: 17 },
-    card: { t: '抽 2 张机会/命运卡', pic: 3 }, park: { t: '停在国家公园', pic: 25 }, mult: { t: '用倍率掷一次骰子', pic: 9 },
-    game: { t: '玩一次小游戏', pic: 19 }, raid: { t: '拆迁成功一次', pic: 12 }, pot: { t: '领走旅行基金', pic: 15 },
-    trio: { t: '拥有同一地区 2 座城市', pic: 27 },
+    toll: { t: '收一次过路费', pic: 29, s: '收过路费' }, lap: { t: '经过起点', pic: 0, s: '经过起点' }, buy: { t: '买下 2 处产业', pic: 1, s: '买 2 处产业' },
+    up: { t: '升级一次城市', pic: 21, s: '升级城市' }, double: { t: '掷出对子', pic: 18, s: '掷出对子' }, big: { t: '一次掷出 10 点以上', pic: 17, s: '掷出 10+' },
+    card: { t: '抽 2 张机会/命运卡', pic: 3, s: '抽 2 张卡' }, park: { t: '停在国家公园', pic: 25, s: '到国家公园' }, mult: { t: '用倍率掷一次骰子', pic: 9, s: '开倍率掷骰' },
+    game: { t: '玩一次小游戏', pic: 19, s: '玩小游戏' }, raid: { t: '拆迁成功一次', pic: 12, s: '拆迁成功' }, pot: { t: '领走旅行基金', pic: 15, s: '领旅行基金' },
+    trio: { t: '拥有同一地区 2 座城市', pic: 27, s: '同区 2 城' },
   };
+  const bountyText = (id) => (ZB.BOUNTIES && ZB.BOUNTIES[id] && ZB.BOUNTIES[id].x) || (BOUNTY[id] && BOUNTY[id].t) || id;
   const prizeOf = (b) => {
     const z = b && b.prize;
     if (typeof z === 'number') return { cash: z, energy: 0, shield: 0 };
@@ -290,10 +291,10 @@
   const prizeText = (z) => [z.cash ? money(z.cash) : '', z.energy ? `${z.energy} 点能量` : '', z.shield ? `${z.shield > 1 ? z.shield + ' 个' : ''}防护罩` : ''].filter(Boolean).join(' + ');
   const bountiesEl = $('bounties');
   function bountyCard(b, k) {
-    const m = BOUNTY[b.id] || { t: b.id, pic: 0 }, need = Math.max(1, b.need || 1);
+    const m = { t: bountyText(b.id), pic: (BOUNTY[b.id] || { pic: 0 }).pic }, need = Math.max(1, b.need || 1);
     const pipsFor = (p) => `<span class="bp" style="--pc:var(--p${p})">${Array.from({ length: need }, (_, j) => `<i${j < ((b.have && b.have[p]) || 0) ? ' class="on"' : ''}></i>`).join('')}</span>`;
-    return `<div class="bty" data-b="${k}" data-id="${b.id}"><span class="pv">${art(m.pic)}</span><span class="bprize">${prizeHTML(prizeOf(b))}</span>`
-      + `<span class="bt">${m.t}</span><span class="bprog">${pipsFor(0)}<i class="bvs">悬赏</i>${pipsFor(1)}</span></div>`;
+    return `<div class="bty" data-b="${k}" data-id="${b.id}" title="悬赏：${m.t}，奖励 ${prizeText(prizeOf(b))}"><span class="pv">${art(m.pic)}</span>`
+      + `<span class="bt">${(BOUNTY[b.id] && BOUNTY[b.id].s) || m.t}</span><span class="bprog">${pipsFor(0)}<span class="bprize">${prizeHTML(prizeOf(b))}</span>${pipsFor(1)}</span></div>`;
   }
   function renderBounties(s, flip) {
     const list = s.bounties;
@@ -434,6 +435,8 @@
       case 'shield': return '得到一张会员卡';
       case 'fun': return '玩一局小游戏';
       case 'choice': return '二选一';
+      case 'raid': return '叫来拆迁队，拆对手一座城市';
+      case 'energy': return `得到 <b>${c.a}</b> 点能量`;
       case 'gamble': return `掷骰子，${c.need} 点以上赢 <b>${money(c.a)}</b>，否则输 <b>${money(c.lose)}</b>`;
     }
     return '';
@@ -942,7 +945,7 @@
 
       // ---- duel
       case 'bounty': {
-        const z = prizeOf({ prize: e.prize }), m = BOUNTY[e.id] || { t: e.id, pic: 0 };
+        const z = prizeOf({ prize: e.prize }), m = { t: bountyText(e.id) };
         const card = bountiesEl.children[e.b];
         if (card) { card.style.setProperty('--pc', `var(--p${p})`); card.classList.add('won'); }
         say(`${who(p)} 完成悬赏“${m.t}”，领到 ${prizeText(z)}。`);
@@ -1160,7 +1163,7 @@
     playEvents(evs);
   }
 
-  const MULT_COST = { 1: 0, 2: 2, 3: 4, 5: 7 };
+  const MULT_COST = (ZB.DUEL && ZB.DUEL.multCost) || { 1: 0, 2: 2, 3: 4, 5: 7 };
   let rollM = 1;
   function ask(w) {
     const p = w.p, s = view;
@@ -1301,7 +1304,9 @@
   const face = (v) => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[v] || String(v));
   const playing = (v, k, cls) => `<span class="pc${cls ? ' ' + cls : ''}${k % 4 === 1 || k % 4 === 2 ? ' red' : ''}"><b>${face(v)}</b><i>${SUITS[k % 4]}</i></span>`;
   const WCOL = ['#ffc928', '#d1493f', '#3a9a5b', '#2f6fb0', '#ff8f6b', '#8c69b8', '#22a6b8', '#6b7078'];
+  const wheelList = () => (st && ZB.wheelOf ? ZB.wheelOf(st) : WHEEL);
   function wheelSVG() {
+    const WHEEL = wheelList();
     const n = WHEEL.length, r = 100, seg = (k) => {
       const a0 = ((k * 360) / n - 90) * Math.PI / 180, a1 = (((k + 1) * 360) / n - 90) * Math.PI / 180;
       return `M0 0L${(r * Math.cos(a0)).toFixed(1)} ${(r * Math.sin(a0)).toFixed(1)}A${r} ${r} 0 0 1 ${(r * Math.cos(a1)).toFixed(1)} ${(r * Math.sin(a1)).toFixed(1)}Z`;
@@ -1340,6 +1345,7 @@
   function closeGame() { if (gameOpen()) closeSheet(); }
 
   async function showWheel(e) {
+    const WHEEL = wheelList();
     const w = WHEEL[e.seg];
     say(`${who(e.p)} 转动幸运转盘，停在“${w.b}”。`);
     if (!gameOpen() && !fast) gameView({ k: 'wheel', p: e.p }, false);
