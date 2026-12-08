@@ -1069,7 +1069,8 @@
     if (!sheet.hidden && sheetBody.querySelector('[data-sell]') && !(st.wait && st.wait.k === 'raise')) closeSheet();
     for (const e of evs) {
       if (id !== run) return;
-      await show(e);
+      // one event that fails to draw must never freeze the game: report it and carry on
+      try { await show(e); } catch (err) { try { console.error('show ' + (e && e.t), err); } catch (x) { /* fine */ } if (e && e.s) { try { render(e.s); } catch (x) { /* fine */ } } }
     }
     if (id !== run) return;
     busy = false;
@@ -1439,9 +1440,9 @@
       const g = sheetBody.querySelector('.wheel .spin'), deg = 360 / WHEEL.length;
       // whole turns, then stop with the chosen slice under the pointer, not quite in its middle
       const turn = 360 * (fast ? 3 : 5) + 360 - (e.seg + 0.5) * deg + (Math.random() - 0.5) * deg * 0.6; // each game draws a fresh wheel at 0
-      const dur = reduced ? 0 : fast ? 1200 : 2800;
-      g.style.transition = `transform ${dur}ms cubic-bezier(.15,.7,.2,1)`;
-      g.style.transform = `rotate(${turn}deg)`;
+      const dur = reduced || !g ? 0 : fast ? 1200 : 2800;
+      if (g) g.style.transition = `transform ${dur}ms cubic-bezier(.15,.7,.2,1)`;
+      if (g) g.style.transform = `rotate(${turn}deg)`;
       await raw(dur + 150);
       setGameResult(`停在“${w.b}”。`, w.k !== 'pay' && w.k !== 'none');
       await pause(1000);
@@ -1470,8 +1471,8 @@
     if (!gameOpen() && !fast) gameView({ k: 'hilo', p: e.p, card: e.from, win: 0, step: e.step - 1, stake: e.stake }, false);
     if (gameOpen()) {
       sheetBody.querySelectorAll('[data-g]').forEach((b) => { b.disabled = true; });
-      const back = sheetBody.querySelector('.pc.back');
-      back.outerHTML = playing(e.to, e.step, 'flip ' + (e.ok ? 'ok' : 'no'));
+      const back = sheetBody.querySelector('.pc.back') || sheetBody.querySelector('.table .pc:last-child');
+      if (back) back.outerHTML = playing(e.to, e.step, 'flip ' + (e.ok ? 'ok' : 'no'));
       setGameResult(e.ok ? (e.done ? `猜对了！${e.step} 次全中，奖金 ${money(e.win)}。` : `猜对了，奖金涨到 ${money(e.win)}。`) : `翻出 ${face(e.to)}，猜错了${e.stake ? `，押金 ${money(e.stake)} 进了旅行基金` : ''}。`, e.ok);
       await pause(e.done ? 900 : 1100);
       if (e.done && !e.ok) { await pause(500); closeGame(); }
