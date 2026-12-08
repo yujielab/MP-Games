@@ -19,6 +19,8 @@ const strip = {
   alwaysbuyout: (a, st) => (st.wait.k === 'buyout' ? { type: 'buyout', yes: true } : a),
   noraidcall: (a, st) => (a.type === 'raid-call' ? ZB.ai(Object.assign({}, st, { wait: Object.assign({}, st.wait, { raid: false }) })) : a),
   randomraid: (a, st) => (st.wait.k === 'raid' ? { type: 'raid', i: st.wait.opts[Math.floor(Math.random() * st.wait.opts.length)] } : a),
+  alwaysreact: (a, st) => (st.wait.k === 'react' ? { type: 'react', yes: true } : a),
+  neverreact: (a, st) => (st.wait.k === 'react' ? { type: 'react', yes: false } : a),
   alwaysbuy: (a, st) => (st.wait.k === 'buy' ? { type: 'buy', yes: true } : a),
   alwaysup: (a, st) => (st.wait.k === 'up' ? { type: 'up', yes: true } : a),
   neverup: (a, st) => (st.wait.k === 'up' ? { type: 'up', yes: false } : a),
@@ -59,5 +61,8 @@ if (process.env.ONLY) {
   match('full AI', strip.full, {}, 'always buys out', strip.alwaysbuyout, {});
   match('full AI', strip.full, {}, 'never raids at the corner', strip.noraidcall, {});
   match('full AI', strip.full, {}, 'random raid target', strip.randomraid, {});
+  match('full AI', strip.full, {}, 'never 加价', strip.neverreact, {});
+  match('full AI', strip.full, {}, 'always 加价', strip.alwaysreact, {});
+  match('full AI', strip.full, {}, 'always buys', strip.alwaysbuy, {});
   assert.ok(vsNaive > 55, 'the duel AI must beat a naive duel player');
 }

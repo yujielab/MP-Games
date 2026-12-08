@@ -53,7 +53,7 @@ test('multiplier: energy cost, mult before dice, toll ×3 both ways, buyout offe
   const { st } = game({ setup: (st) => { st.owner[29] = 1; st.players[0].pos = 25; setBounties(st, ['lap', 'pot', 'game']); } });
   const toll = ZB.toll(st, 29);
   assert.strictEqual(toll, ZB.cityToll(400, 0, 1, st));
-  assert.strictEqual(toll, Math.round((400 * ZB.RULES.rate[0] * D.tollFactor) / 5) * 5);
+  assert.strictEqual(toll, Math.round((400 * D.rate[0] * D.tollFactor) / 5) * 5);
   const cash = st.players.map((p) => p.cash);
   dice(1, 3);
   const evs = ZB.act(st, { type: 'roll', m: 3 });
@@ -162,17 +162,17 @@ test('lap: multiplier, final ×2, comeback lap bonus and energy', () => {
   const ev = ZB.act(st, { type: 'roll', m: 5 });
   assert.strictEqual(find(ev, 'mult').m, 5);
   const lap = find(ev, 'lap');
-  assert.strictEqual(lap.amt, ZB.RULES.lap * D.finalLap * 5 + st.comebackLap, 'the comeback part is not multiplied');
+  assert.strictEqual(lap.amt, D.lap * D.finalLap * 5 + st.comebackLap, 'the comeback part is not multiplied');
   assert.deepStrictEqual([lap.m, lap.x, lap.cb], [5, 2, st.comebackLap]);
 });
 
-test('final phase: tolls ×2 and the final event once', () => {
+test('final phase: tolls × DUEL.finalToll and the final event once', () => {
   const { st } = game({ rounds: 3, setup: (st) => { st.owner[29] = 1; st.players[0].pos = 25; } });
   dice(1, 3);
   const evs = ZB.act(st, { type: 'roll' });
   const pay = find(evs, 'pay');
-  assert.strictEqual(pay.amt, ZB.toll(st, 29) * 2);
-  assert.strictEqual(pay.x, 2);
+  assert.strictEqual(pay.amt, Math.round((ZB.toll(st, 29) * D.finalToll) / 5) * 5);
+  assert.strictEqual(pay.x, D.finalToll);
   assert.ok(!('m' in pay));
 });
 
@@ -348,10 +348,11 @@ function lastRoll(lead) {
   return st;
 }
 test('AI last roll: behind → the multiplier that can still win; ahead → no needless risk', () => {
-  // behind by 700: x1/x2/x3 laps (300/600/900 incl. final ×2)... x3 already wins, x5 too: the smallest that wins
-  let st = lastRoll(-700);
+  // every roll passes start: a final lap pays L × m (L = lap × final ×2); the gas station (6 ahead) costs 60 × m
+  const L = D.lap * D.finalLap;
+  let st = lastRoll(-1.5 * L);       // x2 falls short at the gas station, x3 always wins
   assert.strictEqual(ZB.ai(st).m, 3);
-  st = lastRoll(-1000);
+  st = lastRoll(-4 * L);             // only x5 has a chance
   assert.strictEqual(ZB.ai(st).m, 5);
   st = lastRoll(1000);
   assert.strictEqual(ZB.ai(st).m, 1);
@@ -455,10 +456,11 @@ test('AI last roll: falls back to the biggest multiplier when nothing wins; seat
   s0.round = 3; s0.cur = 0;
   const p = s0.players[0], o = s0.players[1];
   p.pos = 28; p.energy = 12; o.energy = 12; o.pos = 28;
-  p.cash = 3000; o.cash = 3500; // behind by 500: x3 (900) or x5 (1500) lead, but the opponent can reply with x5 too
+  const L = D.lap * D.finalLap;
+  p.cash = 3000; o.cash = 3000 + 1.5 * L; // x3 would win if nobody replied, but the opponent can answer with x5
   s0.wait = { k: 'roll', p: 0, mults: [1, 2, 3, 5] };
   assert.strictEqual(ZB.ai(s0).m, 5, 'needs the biggest lead to survive the reply');
-  // with the opponent stuck in the snow there is no reply: the smallest winning multiplier is enough
+  // with the opponent stuck in the snow there is no reply: the smallest multiplier that always wins is enough
   o.skip = 1;
   assert.strictEqual(ZB.ai(s0).m, 3);
 });
@@ -569,7 +571,7 @@ test('forecast: stops, kinds and per-multiplier odds, on a state and on a snapsh
   assert.strictEqual(at(29).amt, -ZB.toll(st, 29));
   assert.strictEqual(at(27).kind, 'own');
   assert.strictEqual(at(0).kind, 'lap');
-  assert.strictEqual(at(0).amt, ZB.RULES.lap);
+  assert.strictEqual(at(0).amt, D.lap);
   assert.strictEqual(at(3).kind, 'card');
   assert.deepStrictEqual(Object.keys(f.byMult), ['1', '2', '3']);
   const x3 = f.byMult[3];
