@@ -2,14 +2,15 @@ name = "zbmg-mp"
 main = "worker.js"
 compatibility_date = "2024-09-23"
 
-# public/index.html is generated from src/ (see SPEC.md)
-[build]
-command = "node tools/build.mjs"
 
 # Route the worker to your domain (must be top-level, before any [table])
 routes = [
   { pattern = "mp.cuven.us", custom_domain = true }
 ]
+
+# public/index.html is generated from src/ (see SPEC.md)
+[build]
+command = "node tools/build.mjs"
 
 # the game page is bundled into the worker as text (served by worker.js)
 [[rules]]
