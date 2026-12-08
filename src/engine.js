@@ -1119,14 +1119,14 @@ const ZB = (() => {
     const stops = [], parts = [];
     for (let sum = 2; sum <= 12; sum++) {
       const to = (p.pos + sum) % N, lap = p.pos + sum >= N, sp = SPACES[to];
-      let mp = 0, fp = 0, kind = 'other', react = false;
+      let mp = 0, fp = 0, kind = 'other', react = false, tollX1 = 0;
       if (sp.t === 'city' || sp.t === 'park') {
         const o = s.owner[to];
         if (o < 0) kind = 'buy';
         else if (o === pid) kind = 'own';
         else {
           kind = 'toll';
-          if (!p.shield) mp -= fin ? finalTollOf(toll(s, to)) : toll(s, to);
+          if (!p.shield) { tollX1 = fin ? finalTollOf(toll(s, to)) : toll(s, to); mp -= tollX1; }
           react = isDuel && sp.t === 'city' && !p.shield && (s.players ? s.players[o].energy : s.energy[o]) >= DUEL.reactCost;
         }
       } else if (sp.t === 'chance' || sp.t === 'fate') kind = 'card';
@@ -1142,23 +1142,31 @@ const ZB = (() => {
         if (bc > 0) kind = 'bounty';
         else if (lap && (kind === 'own' || kind === 'other')) kind = 'lap';
       }
-      const stop = { i: to, p: DICE[sum], kind, amt: mp + fp };
+      const stop = { i: to, p: DICE[sum], kind, amt: mp + fp, mp, fp };
       if (lap) stop.lap = true;
-      if (react) stop.react = true;
       stops.push(stop);
-      parts.push({ mp, fp });
+      parts.push({ mp, fp, tollX1: react ? tollX1 : 0 });
     }
+    const ms = isDuel ? (fin ? DUEL.multsFinal : DUEL.mults) : [1];
+    // 加价 stops: the value per multiplier if the owner raises the toll (×reactFactor, rounded to $5 like the engine)
+    parts.forEach((x, k) => {
+      if (!x.tollX1) return;
+      stops[k].react = true;
+      stops[k].reactByMult = {};
+      for (const m of ms) stops[k].reactByMult[m] = m * x.mp + x.fp - (round5(m * x.tollX1 * DUEL.reactFactor) - m * x.tollX1);
+    });
     const byMult = {};
-    for (const m of isDuel ? (fin ? DUEL.multsFinal : DUEL.mults) : [1]) {
-      let ev = 0, safe = 0, best = -Infinity, worst = Infinity, bestI = -1, worstI = -1;
+    for (const m of ms) {
+      let ev = 0, safe = 0, best = -Infinity, worst = Infinity, bestI = -1, worstI = -1, worstReact = Infinity, worstReactI = -1;
       parts.forEach((x, k) => {
-        const v = m * x.mp + x.fp;
+        const v = m * x.mp + x.fp, vr = x.tollX1 ? stops[k].reactByMult[m] : v;
         ev += stops[k].p * v;
         if (v >= 0) safe += stops[k].p;
         if (v > best) { best = v; bestI = stops[k].i; }
         if (v < worst) { worst = v; worstI = stops[k].i; }
+        if (vr < worstReact) { worstReact = vr; worstReactI = stops[k].i; }
       });
-      byMult[m] = { ev: Math.round(ev), best, worst, safe: Math.round(safe * 1000) / 1000, bestI, worstI };
+      byMult[m] = { ev: Math.round(ev), best, worst, safe: Math.round(safe * 1000) / 1000, bestI, worstI, worstReact, worstReactI };
     }
     return { stops, byMult };
   }
