@@ -48,7 +48,7 @@
   const D_OPTS = (ZB.DUEL && ZB.DUEL.roundOptions) || [20, 30, 40], D_DEF = (ZB.DUEL && ZB.DUEL.rounds) || 30;
   let cfg = { mode: 'classic', n: 3, humans: 1, rounds: 30, opp: 'ai', drounds: D_DEF };
   let fast = false, busy = false, run = 0, pick = null, chips = [], history = [], lastFocus = null, signKey = '', sweepTimer = 0;
-  let curEv = '', curAt = 0, lastMult = [1, 1], multShown = [false, false], mpShown = [false, false], lastShown = [false, false];
+  let lastCost = [0, 0], skipWhy = [], curEv = '', curAt = 0, lastMult = [1, 1], multShown = [false, false], mpShown = [false, false], lastShown = [false, false];
   let duelView = false, shownRound = 0, comeback = [false, false];
   const cameBack = (s, p) => { const a = worthOf(s, p), b = worthOf(s, 1 - p); return a < b; }; // the board is dressed for a duel (in a duel game, or the lobby has duel picked)
   let stats = null;     // what happened this game, for the victory screen
@@ -213,6 +213,10 @@
       tix.hidden = !n || s.out[p];
       tix.lastElementChild.textContent = n > 1 ? n : '';
       c.classList.toggle('cur', !!st && !st.over && s.cur === p);
+      // low cash: less than the biggest toll an opponent could charge right now
+      let worst = 0;
+      if (st && !st.over && !s.out[p]) s.owner.forEach((o, i) => { if (o >= 0 && o !== p && !s.out[o]) worst = Math.max(worst, ZB.toll(s, i) * (s.final ? 2 : 1)); });
+      c.classList.toggle('low', worst > 0 && now < worst && !s.out[p]);
       c.classList.toggle('out', s.out[p]);
       c.setAttribute('aria-label', `${SEATS[p].name}，${s.out[p] ? '已破产' : `现金 ${money(now)}，${mine.length} 处产业${n ? `，${n} 张会员卡` : ''}`}`);
     });
@@ -304,7 +308,7 @@
   const BOUNTY = {
     toll: { t: '收一次过路费', pic: 29, s: '收过路费' }, lap: { t: '经过起点', pic: 0, s: '经过起点' }, buy: { t: '买下 2 处产业', pic: 1, s: '买 2 处产业' },
     up: { t: '升级一次城市', pic: 21, s: '升级城市' }, double: { t: '掷出对子', pic: 18, s: '掷出对子' }, big: { t: '一次掷出 10 点以上', pic: 17, s: '掷出 10+' },
-    card: { t: '抽 2 张机会/命运卡', pic: 3, s: '抽 2 张卡' }, park: { t: '停在国家公园', pic: 25, s: '到国家公园' }, mult: { t: '用倍率掷一次骰子', pic: 9, s: '开倍率掷骰' },
+    card: { t: '抽一张机会/命运卡', pic: 3, s: '抽一张卡' }, park: { t: '停在国家公园', pic: 25, s: '到国家公园' }, mult: { t: '用倍率掷一次骰子', pic: 9, s: '开倍率掷骰' },
     game: { t: '玩一次小游戏', pic: 19, s: '玩小游戏' }, raid: { t: '拆迁成功一次', pic: 12, s: '拆迁成功' }, pot: { t: '领走旅行基金', pic: 15, s: '领旅行基金' },
     trio: { t: '拥有同一地区 2 座城市', pic: 27, s: '同区 2 城' },
   };
@@ -461,7 +465,7 @@
       case 'swap': return '和一位旅伴交换位置';
       case 'storm': return '一栋建筑少一层';
       case 'stuck': return '原地停一回合';
-      case 'shield': return '得到一张会员卡';
+      case 'shield': return isDuel() ? '得到一个防护罩（挡一次过路费或拆迁）' : '得到一张会员卡';
       case 'fun': return '玩一局小游戏';
       case 'choice': return '二选一';
       case 'raid': return '叫来拆迁队，拆对手一座城市';
@@ -471,6 +475,8 @@
     return '';
   }
   const plain = (html) => html.replace(/<\/?b>/g, '');
+  // the classic membership card is a 防护罩 in a duel, and it blocks raids too
+  const duelWords = (t) => (isDuel() && t ? String(t).replace(/酒店会员卡/g, '酒店防护罩').replace(/会员卡/g, '防护罩').replace(/下一次过路费全免/g, '挡下一次过路费或拆迁') : t);
 
   function buttons(list) {
     btns.innerHTML = '';
@@ -728,16 +734,18 @@
         }
         break;
       }
-      case 'skip':
-        signSpace(s.pos[p], s, `${who(p)} 还困在暴风雪里，这回合走不了。`);
-        say(`${who(p)} 被暴风雪困住，这回合走不了。`);
+      case 'skip': {
+        const why = skipWhy[p] === 'stuck' ? '护照还在补办' : skipWhy[p] === 'snow' ? '还困在暴风雪里' : '要停一回合';
+        signSpace(s.pos[p], s, `${who(p)} ${why}，这回合走不了。`);
+        say(`${who(p)} ${why}，这回合走不了。`);
+        skipWhy[p] = '';
         await pause(1100);
         break;
+      }
       case 'mult': {
         render(s);
+        lastMult[p] = e.m || 1; lastCost[p] = e.cost || 0;
         if (!(e.m > 1)) break;
-        lastMult[p] = e.m;
-        say(`${who(p)} 开了 <b>x${e.m}</b> 倍率${e.cost ? `，花掉 ${e.cost} 点能量` : ''}。`);
         const tone = e.m >= 5 ? 'purple' : e.m >= 3 ? 'red' : 'gold';
         fx('sfx', 'bonus');
         const big = e.m >= 5 || (e.m >= 3 && decider(p) === 'me' && !multShown[p]);
@@ -760,7 +768,8 @@
       case 'dice': {
         await rollDice(e.d);
         const dbl = e.d[0] === e.d[1], sum = e.d[0] + e.d[1];
-        say(`${who(p)} 掷出 ${e.d[0]} 和 ${e.d[1]}${dbl ? '，对子' : ''}。`);
+        const lm = isDuel() ? lastMult[p] || 1 : 1;
+        say(`${who(p)} ${lm > 1 ? `开 <b>x${lm}</b>${lastCost[p] ? `（⚡${lastCost[p]}）` : ''}` : ''}掷出 ${e.d[0]} 和 ${e.d[1]}${dbl ? '，对子' : ''}。`);
         if (dbl && decider(p) === 'me') await upTo(fx('banner', '对子!', { tone: 'gold', sub: '走完还能再掷一次', ms: 900 }), 600);
         else if (sum >= 11 && isDuel()) fx('pulse', diceEl);
         break;
@@ -789,6 +798,7 @@
         await pause(200);
         break;
       case 'pass':
+        render(s);
         say(`${who(p)} 没有买${label(e.i)}。`);
         await pause(380);
         break;
@@ -806,10 +816,12 @@
         else { fx('sfx', 'pop'); await pause(900); }
         break;
       case 'noup':
+        render(s);
         say(`${who(p)} 路过${label(e.i)}，没有升级。`);
         await pause(300);
         break;
       case 'home':
+        render(s);
         say(`${who(p)} 回到自己的${label(e.i)}。`);
         await pause(420);
         break;
@@ -851,21 +863,22 @@
       }
       case 'card': {
         const d = DECK[e.deck], c = d.cards[e.c];
-        const facts = c.k === 'choice' ? c.o.map((o) => `<span><b>${o.b}</b>：${plain(o.x)}</span>`).join('') : `<span>${cardEffect(c)}</span>`;
-        setSign({ kind: d.kind, g: d.g, tab: d.tab, title: c.n, text: c.x, facts, pic: s.pos[p] });
-        say(`${who(p)} 抽到${d.tab}卡“${c.n}”：${plain(cardEffect(c))}。`);
+        const facts = c.k === 'choice' ? c.o.map((o) => `<span><b>${duelWords(o.b)}</b>：${duelWords(plain(o.x))}</span>`).join('') : `<span>${cardEffect(c)}</span>`;
+        setSign({ kind: d.kind, g: d.g, tab: d.tab, title: duelWords(c.n), text: duelWords(c.x), facts, pic: s.pos[p] });
+        say(`${who(p)} 抽到${d.tab}卡“${duelWords(c.n)}”：${plain(cardEffect(c))}。`);
         fx('sfx', 'card');
         const good = ['gain', 'each+', 'bonus', 'steal', 'up', 'shield', 'fun', 'move', 'raid', 'energy'].indexOf(c.k) >= 0;
+        const money1 = ['gain', 'pay', 'each+', 'each-', 'steal', 'prop', 'bonus', 'tax', 'gamble'].indexOf(c.k) >= 0;
         const amt = c.a > 0 && ['gain', 'pay', 'each+', 'each-', 'steal'].indexOf(c.k) >= 0 ? c.a * (s.mult > 1 ? s.mult : 1) : undefined;
-        const rev = fx('cardReveal', { tab: d.tab, title: c.n, text: c.x, amount: amt, mult: s.mult > 1 ? s.mult : undefined, tone: e.deck === 'fate' ? (good ? 'gain' : 'loss') : 'gain', art: art(s.pos[p]), sub: plain(cardEffect(c)) });
+        const rev = fx('cardReveal', { tab: d.tab, title: duelWords(c.n), text: duelWords(c.x), amount: amt, mult: money1 && s.mult > 1 ? s.mult : undefined, tone: e.deck === 'fate' ? (good ? 'gain' : 'loss') : 'gain', art: art(s.pos[p]), sub: plain(cardEffect(c)) });
         await upTo(rev, c.k === 'choice' ? 1500 : decider(p) === 'me' ? 2300 : 1800);
         await pause(150);
         break;
       }
       case 'pick': {
         const d = DECK[e.deck], c = d.cards[e.c], o = c.o[e.o];
-        setSign({ kind: d.kind, g: d.g, tab: d.tab, title: c.n, text: o.x, pic: s.pos[p] });
-        say(`${who(p)} 选了“${o.b}”。`);
+        setSign({ kind: d.kind, g: d.g, tab: d.tab, title: duelWords(c.n), text: duelWords(o.x), pic: s.pos[p] });
+        say(`${who(p)} 选了“${duelWords(o.b)}”。`);
         await pause(700);
         break;
       }
@@ -877,6 +890,7 @@
         break;
       case 'stuck':
         render(s);
+        if (!e.fine) skipWhy[p] = 'stuck';
         say(e.fine ? `${who(p)} 的护照过期了，决胜时刻不停回合，改罚 ${money(e.fine)} 进旅行基金。` : `${who(p)} 的护照过期了，下一回合走不了。`);
         await pause(800);
         break;
@@ -961,6 +975,7 @@
       case 'snow':
         render(s);
         signSpace(s.pos[p], s, e.fine ? `暴风雪封路，决胜时刻不停回合，改罚 ${money(e.fine)} 进旅行基金。` : `暴风雪封路，${who(p)} 下一回合走不了。`);
+        if (!e.fine) skipWhy[p] = 'snow';
         say(e.fine ? `${who(p)} 在阿拉斯加遇上暴风雪，罚 ${money(e.fine)} 进旅行基金。` : `${who(p)} 在阿拉斯加遇上暴风雪，要停一回合。`);
         fx('sfx', 'whoosh');
         await pause(1000);
@@ -974,6 +989,7 @@
         await pause(400);
         break;
       case 'again':
+        render(s);
         say(`${who(p)} 掷出对子，再掷一次。`);
         await pause(300);
         break;
@@ -996,7 +1012,7 @@
         await upTo(fx('banner', '破产!', { tone: 'red', sub: `${SEATS[p].name}出局`, ms: 1400 }), 1500);
         await pause(500);
         // nobody left to wait for: let the computer players finish quickly
-        if (!net.on && !st.players.some((q) => !q.ai && !q.out)) setFast(true);
+        if (!net.on && !st.players.some((q) => !q.ai && !q.out)) { autoFast = !fast; setFast(true); }
         break;
       }
       case 'note':
@@ -1351,7 +1367,7 @@
       ]);
     } else if (w.k === 'pick') {
       const c = showChoice(w);
-      buttons(c.o.map((o, k) => ({ t: o.b, main: k === 0, go: () => dispatch({ type: 'pick', o: k }) })));
+      buttons(c.o.map((o, k) => ({ t: duelWords(o.b), main: k === 0, go: () => dispatch({ type: 'pick', o: k }) })));
     } else if (w.k === 'fun') {
       signSpace(s.pos[p], s, '挑一个小游戏：转盘碰运气，问答考知识，猜大小看胆量。');
       buttons(['wheel', 'quiz', 'hilo'].map((g, k) => ({ t: GAMES[g], main: k === 0, go: () => dispatch({ type: 'fun', g }) })));
@@ -1415,7 +1431,7 @@
     const draw = () => {
       pill.dataset.m = rollM;
       pill.querySelector('.mp-x').textContent = 'x' + rollM;
-      pill.querySelector('.mp-c').innerHTML = rollM > 1 ? `${SVG.bolt}${MULT_COST[rollM]}` : '免费';
+      pill.querySelector('.mp-c').innerHTML = rollM > 1 ? `${SVG.bolt}${MULT_COST[rollM]}` : '<span class="zh">免费</span>';
       pill.querySelectorAll('.mp-o i').forEach((i) => i.classList.toggle('on', +i.dataset.m === rollM));
       pill.setAttribute('aria-label', `倍率 x${rollM}，${rollM > 1 ? `花 ${MULT_COST[rollM]} 点能量` : '免费'}，点一下换`);
       btns.querySelector('.pad-en b').textContent = rollM > 1 ? `${en}→${en - MULT_COST[rollM]}` : en;
@@ -1486,7 +1502,7 @@
     const gap = trailBy(s, p);
     setSign({
       kind: 'turn', g: 'var(--card)', b: `var(--p${p})`, title: `${SEATS[p].name}的回合`, pic: s.pos[p], badge: badge(p),
-      text: aiNote || (`${again ? '掷出了对子，再掷一次。' : ''}${d === 'me' ? '前路亮起来的格子都可能停：红的要付钱，金的有钱拿。' : ''}`),
+      text: aiNote || (`${again ? '掷出了对子，再掷一次。' : ''}${d === 'me' && st.round <= 3 ? '前路亮起来的格子都可能停：红的要付钱，金的有钱拿。' : ''}`),
       facts: `<span class="fcl">${forecastLine(f, m)}</span>${gap > 0 && s.final ? `<span class="behind">还差 <b>${money(gap)}</b> 反超</span>` : ''}`,
     });
   }
@@ -1608,7 +1624,7 @@
   // a choice card stays on the sign while it is decided, with both options spelled out
   function showChoice(w) {
     const d = DECK[w.deck], c = d.cards[w.c];
-    setSign({ kind: d.kind, g: d.g, tab: d.tab, title: c.n, text: c.x, facts: c.o.map((o) => `<span><b>${o.b}</b>：${plain(o.x)}</span>`).join(''), pic: view.pos[w.p] });
+    setSign({ kind: d.kind, g: d.g, tab: d.tab, title: duelWords(c.n), text: duelWords(c.x), facts: c.o.map((o) => `<span><b>${duelWords(o.b)}</b>：${duelWords(plain(o.x))}</span>`).join(''), pic: view.pos[w.p] });
     return c;
   }
 
@@ -1626,7 +1642,7 @@
     };
     const labels = WHEEL.map((w, k) => {
       const mid = ((k + 0.5) * 360) / n - 90, rad = mid * Math.PI / 180, flip = Math.cos(rad) < -0.01;
-      return `<text x="${(60 * Math.cos(rad)).toFixed(1)}" y="${(60 * Math.sin(rad)).toFixed(1)}" transform="rotate(${flip ? mid + 180 : mid} ${(60 * Math.cos(rad)).toFixed(1)} ${(60 * Math.sin(rad)).toFixed(1)})" fill="${k === 0 || k === 4 ? '#14161a' : '#fff'}">${w.b}</text>`;
+      return `<text x="${(60 * Math.cos(rad)).toFixed(1)}" y="${(60 * Math.sin(rad)).toFixed(1)}" transform="rotate(${flip ? mid + 180 : mid} ${(60 * Math.cos(rad)).toFixed(1)} ${(60 * Math.sin(rad)).toFixed(1)})" fill="${k === 0 || k === 4 ? '#14161a' : '#fff'}">${duelWords(w.b)}</text>`;
     }).join('');
     return `<svg class="wheel" viewBox="-112 -122 224 234" aria-hidden="true"><circle r="110" fill="#14161a"/><g class="spin">${WHEEL.map((w, k) => `<path d="${seg(k)}" fill="${WCOL[k]}" stroke="#14161a" stroke-width="2"/>`).join('')}${labels}</g><circle r="15" fill="#fdf6e3" stroke="#14161a" stroke-width="3"/><path d="M-11 -121h22l-11 24z" fill="#fdf6e3" stroke="#14161a" stroke-width="3" stroke-linejoin="round"/></svg>`;
   }
@@ -1660,7 +1676,7 @@
   async function showWheel(e) {
     const WHEEL = wheelList();
     const w = WHEEL[e.seg];
-    say(`${who(e.p)} 转动幸运转盘，停在“${w.b}”。`);
+    say(`${who(e.p)} 转动幸运转盘，停在“${duelWords(w.b)}”。`);
     if (!gameOpen() && !fast) gameView({ k: 'wheel', p: e.p }, false);
     if (gameOpen()) {
       sheetBody.querySelectorAll('[data-g]').forEach((b) => { b.disabled = true; });
@@ -1671,7 +1687,7 @@
       if (g) g.style.transition = `transform ${dur}ms cubic-bezier(.15,.7,.2,1)`;
       if (g) g.style.transform = `rotate(${turn}deg)`;
       await raw(dur + 150);
-      setGameResult(`停在“${w.b}”。`, w.k !== 'pay' && w.k !== 'none');
+      setGameResult(`停在“${duelWords(w.b)}”。`, w.k !== 'pay' && w.k !== 'none');
       await pause(1000);
       closeGame();
     }
@@ -1775,18 +1791,18 @@
       kind = d.kind; g = d.g;
       pills = `<span class="pill" style="--g:${g}${sp.t === 'chance' ? ';color:var(--ink)' : ''}">${d.tab}</span>` + pills;
       body = sp.t === 'chance'
-        ? `<p>停在这里抽一张机会卡，一共 ${deckSize('chance')} 张。多半是好事：奖金、免费升级、会员卡、嘉年华门票，有的要你二选一。</p>`
+        ? `<p>停在这里抽一张机会卡，一共 ${deckSize('chance')} 张。多半是好事：奖金、免费升级、${isDuel() ? '防护罩、拆迁队、能量饮料' : '会员卡'}、嘉年华门票，有的要你二选一。</p>`
         : `<p>停在这里抽一张命运卡，一共 ${deckSize('fate')} 张。可能交税、被龙卷风刮掉一层楼、和旅伴换位置，也可能得到一笔遗产。</p>`;
     } else if (sp.t === 'fun') {
       kind = 'fun'; g = 'var(--fun)';
       pills = '<span class="pill" style="--g:var(--fun)">小游戏</span>' + pills;
-      body = `<p>停在这里免费玩一个小游戏：</p><ul class="list"><li><b>幸运转盘</b>：奖金、会员卡、前进三站，也可能倒扣 $80。</li><li><b>知识问答</b>：一道关于美国的选择题，答对得 ${money(QUIZ_PRIZE)}。</li><li><b>猜大小</b>：猜下一张牌比这张大还是小，最多 ${HILO.steps} 次，奖金越翻越多。</li></ul>`;
+      body = `<p>停在这里免费玩一个小游戏：</p><ul class="list"><li><b>幸运转盘</b>：奖金、${isDuel() ? '防护罩、拆迁队' : '会员卡'}、前进三站，也可能倒扣 $80。</li><li><b>知识问答</b>：一道关于美国的选择题，答对得 ${money(QUIZ_PRIZE)}。</li><li><b>猜大小</b>：猜下一张牌比这张大还是小，最多 ${HILO.steps} 次，奖金越翻越多。</li></ul>`;
     } else if (sp.t === 'gas') {
       body = `<p>停在这里付 ${money(RULES.gas)} 油钱。</p>`;
     } else if (sp.t === 'pot') {
       body = `<p>旅行基金现在有 <b class="n">${money(s.pot)}</b>。油钱和见闻卡上的罚款都存在这里。</p>`;
     } else if (sp.t === 'fly') {
-      body = '<p>可以飞到任何一处没被别人占的城市或公园，落地后照常买地或升级。也可以选择不飞。</p>';
+      body = '<p>可以飞到任何一处没被别人占的城市或公园，落地后照常买地或升级。也可以选择不飞。</p>' + (isDuel() ? '<p>双人对决里，对手有城市时也可以不飞，改叫拆迁队拆对手一座城市。</p>' : '');
     } else if (sp.t === 'snow') {
       body = '<p>停在这里的人，下一回合不能掷骰子。</p>';
     }
@@ -1868,6 +1884,7 @@
     else if (act === 'quit') openSheet(`<h3 class="plain">${net.want ? '离开这个房间吗' : '结束这一局吗'}</h3><p>${net.want ? '你的位置会由电脑接着玩。' : '现在的进度不会保留。'}</p><div class="stack"><button type="button" class="btn main" data-act="quit-yes">结束，回到开始</button><button type="button" class="btn" data-act="close">接着玩</button></div>`);
     else if (act === 'quit-yes') { clearSave(); closeSheet(); if (net.want) leaveRoom(); else showLobby(); }
     else if (act === 'close') closeSheet();
+    else if (act === 'new-yes') { closeSheet(); clearSave(); newGame(); }
   });
   $('sheet-bg').addEventListener('click', softClose);
   sheetX.addEventListener('click', closeSheet);
@@ -1946,6 +1963,8 @@
     return 'away';
   }
   // who is in their seat: a player who drops out is marked on their panel, and everyone is told
+  // this device has no seat in the game: it only watches
+  const watching = () => !!(net.on && net.seats && !net.seats.some((x) => x && x.cid === net.cid));
   function seatPresence(wasHere) {
     if (!net.seats || !st) return;
     net.seats.forEach((x, p) => {
@@ -2028,7 +2047,7 @@
       net.queue = [];
       net.seats = cleanSeats(m.seats);
       nameSeats(net.seats);
-      enter(m.st, '已连上这一局。');
+      enter(m.st, watching() ? `你在观战房间 ${net.code}。` : '已连上这一局。');
       if (st.over) showOver(); else { signTurn(st.wait ? st.wait.p : st.cur, false, view); step(); }
     } else if (m.t === 'act') {
       if (!amHost()) return;
@@ -2141,6 +2160,7 @@
 
   function joinRoom(code) {
     net.code = code;
+    try { sessionStorage.setItem('zbmg.room', code); } catch (err) { /* fine */ }
     net.want = true; net.on = false; net.greeted = false; net.seq = 0; net.seats = null; net.queue = []; net.inbox = []; net.members = []; net.host = '';
     try { window.history.replaceState(null, '', '#room-' + code); } catch (err) { /* hash is a convenience */ }
     closeSheet();
@@ -2150,6 +2170,7 @@
   }
   function leaveRoom() {
     net.want = false; net.on = false;
+    try { sessionStorage.removeItem('zbmg.room'); } catch (err) { /* fine */ }
     clearTimeout(net.timer);
     const ws = net.ws; net.ws = null;
     try { if (ws) ws.close(1000, 'bye'); } catch (err) { /* already closed */ }
@@ -2166,9 +2187,9 @@
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     openSheet(`<h3 class="plain">联机对战</h3><p class="fine">和朋友在各自的手机上一起玩。一个人建房间，把邀请链接或四位房间号发给其他人。人不够四个时，空位可以由电脑补上。</p>
       <label class="field"><span>你的名字</span><input id="nm" maxlength="8" autocomplete="nickname" placeholder="最多 8 个字" value="${net.name}"></label>
-      <div class="stack"><button type="button" class="btn main" data-act="create">新建房间</button></div>
-      <label class="field"><span>房间号</span><input id="rc" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="例如 K7PX" value="${code || ''}"></label>
-      <div class="stack"><button type="button" class="btn" data-act="join">加入房间</button></div>
+      <div class="stack"><button type="button" class="btn${typeof code === 'string' && code ? '' : ' main'}" data-act="create">新建房间</button></div>
+      <label class="field"><span>房间号</span><input id="rc" maxlength="4" autocapitalize="characters" autocomplete="off" placeholder="例如 K7PX" value="${typeof code === 'string' ? code : ''}"></label>
+      <div class="stack"><button type="button" class="btn${typeof code === 'string' && code ? ' main' : ''}" data-act="join">${typeof code === 'string' && code ? `回到房间 ${code}` : '加入房间'}</button></div>
       <p class="fine" id="ol-msg"></p>`);
     const go = (c) => {
       const nm = cleanName(sheetBody.querySelector('#nm').value);
@@ -2203,13 +2224,19 @@
   function lobbyButtons() {
     if (net.want) { roomButtons(); return; }
     const how = { t: '怎么玩', go: openRules };
-    if (loadSave()) {
+    const saved = loadSave();
+    if (saved) {
+      const g = saved.st, what = g.mode === 'duel' ? `双人对决 第 ${g.round}/${g.rounds} 回合` : `经典 第 ${g.round}${g.rounds ? '/' + g.rounds : ''} 回合`;
       buttons([
-        { t: '继续上一局', main: true, cta: true, go: () => { const d = loadSave(); if (d) resume(d); else lobbyButtons(); } },
-        { t: '新的一局', go: newGame }, how]);
+        { t: `继续上一局<small class="sub">${what}</small>`, main: true, cta: true, go: () => { const d = loadSave(); if (d) resume(d); else lobbyButtons(); } },
+        { t: '新的一局', go: confirmNew }, how]);
     } else buttons([{ t: '出发', main: true, cta: true, go: newGame }].concat(ONLINE ? [{ t: '联机', go: openOnline }] : [], [how]));
   }
 
+  // a new game replaces the saved one: ask first
+  function confirmNew() {
+    openSheet(`<h3 class="plain">开始新的一局吗</h3><p>上一局还没下完，开新局会把它覆盖掉。</p><div class="stack"><button type="button" class="btn main" data-act="new-yes">开新局</button><button type="button" class="btn" data-act="close">留着上一局</button></div>`);
+  }
   function syncLobby() {
     if (net.want) { syncRoom(); return; }
     cfg = Object.assign({ mode: 'classic', opp: 'ai', drounds: D_DEF }, cfg);
@@ -2247,6 +2274,7 @@
     frame.dataset.final = '';
     here(-1);
     frame.dataset.mode = 'lobby';
+    frame.dataset.watch = '';
     post.hidden = true;
     post.innerHTML = '';
     signKey = '';
@@ -2280,6 +2308,7 @@
     signKey = '';
     logEl.innerHTML = '';
     frame.dataset.mode = 'play';
+    frame.dataset.watch = watching() ? '1' : '';
     lobby.hidden = true;
     post.hidden = false;
     here(-1);
@@ -2289,6 +2318,7 @@
     buildCrew(st.players, st.mode === 'duel');
     bountiesEl.hidden = st.mode !== 'duel';
     comeback = [false, false]; shownRound = st.round || 0; lastMult = [1, 1]; multShown = [false, false]; mpShown = [false, false]; lastShown = [false, false];
+    if (autoFast) { autoFast = false; setFast(false); } // the speed-up after the last person went bankrupt was for that game only
     if (!keepStats) stats = newStats(st.players.length);
     keepStats = false;
     render(ZB.snap(st));
@@ -2299,7 +2329,7 @@
     say(note);
   }
 
-  let keepStats = false;
+  let keepStats = false, autoFast = false;
   function newGame() {
     const duel = cfg.mode === 'duel';
     enter(ZB.newGame(duel ? { mode: 'duel', players: lineup(), rounds: cfg.drounds } : { players: lineup(), rounds: cfg.rounds }), duel ? '双人对决开始，从肯尼迪机场出发。' : '大家从肯尼迪机场出发。');
@@ -2457,10 +2487,20 @@
   if (hot && hot.snapshot) hot.snapshot(() => (st && !st.over ? { st, fast, cfg } : { cfg }));
   const boot = (d) => {
     if (d && d.st && d.st.v === 2 && !d.st.over) resume(d);
-    else { if (d && d.cfg) cfg = d.cfg; showLobby(); }
+    else {
+      if (d && d.cfg) cfg = d.cfg;
+      // a saved game waits in the lobby: show its settings, so 继续上一局 and the board agree
+      const sv = loadSave();
+      if (sv && sv.cfg) cfg = Object.assign({}, cfg, sv.cfg);
+      showLobby();
+    }
     // an invitation link opens the join sheet with its room filled in
     const m = ONLINE && /^#room-([A-Z0-9]{4})$/.exec(location.hash || '');
-    if (m) openOnline(m[1]);
+    // back in the same tab with a name already chosen: go straight back into the room
+    let back = false;
+    try { back = !!net.name && sessionStorage.getItem('zbmg.room') === m[1]; } catch (err) { back = false; }
+    if (m && back) joinRoom(m[1]);
+    else if (m) openOnline(m[1]);
   };
   if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
 })();

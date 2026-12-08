@@ -687,3 +687,50 @@ b.win{display:inline-block;padding:0 .3em;border-radius:.3em;background:var(--ba
 @keyframes rim{50%{opacity:.45}}
 .frame[data-final="1"] .dp{background:linear-gradient(160deg,#fff4ef 50%,color-mix(in srgb,var(--pc) 30%,#ffd9cc))}
 .app:has(.frame[data-final="1"]){background:radial-gradient(100% 70% at 50% 0%,rgba(255,90,50,.42),rgba(255,90,50,0) 72%),radial-gradient(90% 60% at 50% 100%,rgba(190,30,60,.32),rgba(190,30,60,0) 72%)}
+/* R35 low cash */
+.chip.low .cash{color:var(--bad);animation:lowcash 1.1s ease-in-out infinite}
+.chip.low .cash::after{content:"危险";display:inline-block;margin-left:.35em;padding:0 .3em;border-radius:.3em;background:var(--bad);color:#fff;font:700 max(10px,.42em)/1.5 var(--f-sign);vertical-align:.35em}
+@keyframes lowcash{50%{opacity:.55}}
+/* R24 spectators */
+.frame[data-watch="1"] .hud::before{content:"观战中";position:absolute;right:0;top:-1.6em;padding:.1em .5em;border-radius:.4em;background:#1d2329;color:#fff;font:700 max(11px,.8em)/1.4 var(--f-sign)}
+/* R7 the clock badge never covers a button's text */
+.btn:has(> .tclock){padding-right:2.3em}
+/* R13 the floating delta on the mirrored panel stays clear of the name */
+.dp .delta{top:2.1em}
+.dp.r .delta{right:auto;left:.55em}
+/* R29 GO breaks out of the bar without covering the card's last line */
+.frame[data-duel="1"][data-mode="play"] .sign{padding-bottom:1.5em}
+/* R30 narrow screens: titles shrink instead of being clipped */
+.sign h2{white-space:normal;font-size:clamp(1.3em,6cqw,1.85em)}
+.sign .txt{min-width:0}
+/* R31 nothing on the phone HUD under 11 px; the option strip goes where the pill already says it */
+.vs small,.vs-pot i,.go small,.pad-en small,.tug .knot b,.bty .bprize,.seg span.two small{font-size:max(11px,1em)}
+.vs small{font-size:max(11px,.78em)}
+.vs-pot i{font-size:max(11px,.75em)}
+.go small{font-size:max(11px,.85em)}
+.pad-en small{font-size:max(11px,.9em)}
+.tug .knot b{font-size:max(11px,.9em)}
+.bty .bprize{font-size:max(11px,.8em)}
+.seg span.two small{font-size:max(11px,.5em)}
+@container app (max-width:520px){.mp-o{display:none}}
+.vs.fin{min-width:5.2em;padding:.35em .5em}
+/* R36 display type for the main calls to action */
+.btn.main,.btn.cta,.vic-btns .btn{font-family:var(--f-sign)}
+.btn small.sub{display:block;font:400 .62em/1.2 var(--f-body);opacity:.75;margin-top:.1em}
+.mp-c .zh{font:700 .95em/1.1 var(--f-sign)}
+.sheet h3.duel-h{font-size:20px}
+/* R37 the close button sits in its own sticky bar */
+.sheet-top{position:sticky;top:-22px;height:40px;margin:-22px -16px 4px;z-index:3;background:linear-gradient(var(--card) 65%,rgba(255,255,255,0))}
+.sheet-x{top:8px;right:10px}
+/* R38 a short screen: the victory card compacts and its buttons stay in view */
+@media (max-height:720px){
+  .victory{align-items:start}
+  .vic-card{padding-top:2.6em;font-size:13px}
+  .vic-hero{height:4.2em}.vic-hero .badge{width:3.6em;height:3.6em}
+  .vic-stats th,.vic-stats td{padding:.12em .3em}
+  .vic-btns{position:sticky;bottom:-1.1em;margin:0 -1.1em -1.1em;padding:.6em 1.1em 1em;background:linear-gradient(rgba(255,255,255,0),#fff 30%)}
+}
+.rows.guide.duel-guide .gi .ico{width:20px;height:20px}
+/* the cards and controls may be wider than the board on a narrow, short phone */
+@container app (max-width:899px){.frame{width:min(100cqw,max(calc(var(--a) * 13.77 - 24px),min(100cqw,480px)))}}
+@supports not (width:1cqw){.frame{width:min(calc(100vw - 32px),max(calc(var(--a) * 13.77 - 24px),min(calc(100vw - 32px),480px)))}}
