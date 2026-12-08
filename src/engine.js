@@ -33,7 +33,7 @@ const ZB = (() => {
     mults: [1, 2, 3],
     multsFinal: [1, 2, 3, 5],
     potUp: 20,                     // trip fund growth at the start of every turn
-    buyout: 2,                     // buyout cost = this × invested value
+    buyout: 1.5,                   // buyout cost = this × invested value (tuned from 2: see notes)
     raidMiss: 150,                 // a raid with nothing to hit pays this (×multiplier)
     shieldMax: 3,
     comeback: 0.75,                // worth below this share of the opponent's → comeback
@@ -924,7 +924,7 @@ const ZB = (() => {
   // ---- duel AI
   const DICE = [0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1].map((k) => k / 36); // P(sum)
   const VISIT = 0.038;                // chance a given stop is landed on in one turn: 1/30 × ~1.14 rolls
-  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 1, raidFly: 1.5, reserve: 1 };
+  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 4, raidFly: 1.5, reserve: 1 };
   const turnsLeft = (st) => Math.max(0, st.rounds - st.round) + 1; // own turns left, this one included
 
   // Cash the mover can expect from landing on i, before the multiplier, in relative terms:

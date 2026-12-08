@@ -56,15 +56,16 @@ test('multiplier: energy cost, mult before dice, toll ×3 both ways, buyout offe
   assert.strictEqual(pay.amt, toll * 3);
   assert.strictEqual(pay.m, 3);
   assert.strictEqual(st.players[1].cash, cash[1] + toll * 3);
-  assert.deepStrictEqual(st.wait, { k: 'buyout', p: 0, i: 29, cost: 800 });
+  assert.deepStrictEqual(st.wait, { k: 'buyout', p: 0, i: 29, cost: Math.round(D.buyout * 400 / 10) * 10 });
+  const bc = st.wait.cost;
   assert.strictEqual(ZB.ai(st).type, 'buyout');
   // yes: the deed flips, level kept, cash to the old owner
   const before = st.players.map((p) => p.cash);
   const ev2 = ZB.act(st, { type: 'buyout', yes: true });
-  assert.deepStrictEqual(find(ev2, 'buyout'), Object.assign({ t: 'buyout', p: 0, from: 1, i: 29, amt: 800 }, { s: find(ev2, 'buyout').s }));
+  assert.deepStrictEqual(find(ev2, 'buyout'), Object.assign({ t: 'buyout', p: 0, from: 1, i: 29, amt: bc }, { s: find(ev2, 'buyout').s }));
   assert.strictEqual(st.owner[29], 0);
-  assert.strictEqual(st.players[0].cash, before[0] - 800);
-  assert.strictEqual(st.players[1].cash, before[1] + 800);
+  assert.strictEqual(st.players[0].cash, before[0] - bc);
+  assert.strictEqual(st.players[1].cash, before[1] + bc);
   assert.strictEqual(st.mult, 1, 'multiplier ends with the turn');
 });
 
