@@ -80,11 +80,26 @@ Budgets follow SPEC §6 (`upTo(promise, ms)` caps how long the game waits for an
 ≥ $100 1.35 s, big ≥ $300 1.9 s, reward screens auto-close for the computer in 1.5 s, final banner ≤ 3 s. The fast
 toggle scales the waits by 0.35 and FX by 0.5.
 
-Measured (scripted human answering in 0.7 s, 390×844, real FX): see "Measurements" below.
-
 ## Measurements
 
-(filled in below)
+All with real FX, 390×844 unless noted, a scripted human answering every prompt promptly, the computer as the opponent,
+0 console errors in every run.
+
+| run | rounds | result | wall clock |
+|---|---|---|---|
+| normal speed, think 0.7 s (spec numbers, before the round change) | 15 | ended by bankruptcy in round 14 | 5.3 min |
+| normal speed, think 0.7 s, AI choices shown | 15 | full 15 rounds | 4.8 min |
+| **normal speed, think 1.5 s, engine 25-round default** | **25** | ended by bankruptcy in the last round | **10.4 min** |
+| fast toggle, think 0.15 s | 25 | full game | 4.2 min |
+| hotseat (同屏好友), fast | 15 | full game | 2.7 min |
+| classic 3 players, fast | 30 | full game | 4.2 min |
+| online duel (wrangler dev, two browsers, host on fast) | 25 | both devices reach the same victory screen | 6.3 min |
+
+About 25 s per round with a prompt scripted human. A real person who reads the board and weighs each multiplier, buy,
+raid and buyout (5–8 s per decision, 2–3 decisions per turn) adds roughly 5–8 min, so a 25-round duel should land
+near 16–20 min, and 30 rounds near 20–25. Animation budgets were not stretched to get there: human turns stay snappy.
+The computer's turns are made deliberate instead (its multiplier pill ticks up, its raid or flight target lights up,
+its buyout is weighed for ~0.6–1.7 s), and each round opens with a short 第 N 回合 cue.
 
 ## Screenshots (`notes/ui-shots/`)
 
@@ -95,4 +110,9 @@ Measured (scripted human answering in 0.7 s, 390×844, real FX): see "Measuremen
 - The 20-minute target can't come from animation alone within the §6 budgets; see Measurements.
 - `fonts.css` is generated from src by the orchestrator (`tools/fonts.py`). New strings in ui.js/body.html need a
   re-run, otherwise those characters fall back to the system font.
-- `tools/e2e.cjs` clicks `[role=dialog]` buttons matching /再来/, which hits the victory screen's 再来一局.
+- Online: the guest's own device decides at 25 s; the host steps in only after a 20 s grace, because a guest can be
+  several seconds behind while it replays (the host may be on fast). A guest with moves queued replays at catch-up
+  speed. The `fast` toggle is per device.
+- Every replayed event is wrapped so a drawing error can never freeze the game (`busy` stuck): it is logged and the
+  snapshot is drawn.
+- `?debug` exposes `window.__zbui()` (read-only replay state) for automated tests.
