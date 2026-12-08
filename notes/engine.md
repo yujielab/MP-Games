@@ -36,6 +36,18 @@ The items below are clarifications and **additive** extras.
   has energy, an `energy` event (`why:'bounty'`) follows; the shield is not announced separately. Then `bounty-new`.
 - `lap` in a duel may carry `cb` (the comeback bonus included in `amt`), `x` (final ×2) and `m`.
   `pay`, `shield-use`, `due` and the `raise` wait carry `m` / `x` when they applied. `pot` carries `m`.
+- **`bounty-progress { p, b, id, have }`** (new event, duel only): a player's progress on bounty slot `b` rose
+  without completing it (completion emits `bounty` instead).
+- **Hi-lo payout fields** (duel only): the `hilo` wait has `pay` = what `stop` would pay right now (Vegas: stake back
+  + winnings above it × multiplier; carnival: win × multiplier); a running (not done) `hilo` event has the same `pay`.
+  A lost Vegas stake is added to the trip fund *before* the `hilo` event, which then carries `lost` (the stake).
+- **Strict action validation** (classic and duel): `yes` must be a boolean (buy, up, bet, buyout); `fly.to` must be
+  `null` or one of `opts`; `answer.a`, `sell.i`, `raid.i` must be integers in range (`sell.i` an own property,
+  `raid.i` in `opts`); a duel `roll.m` must be omitted or one of `mults` (unaffordable still plays as x1);
+  `pick.o`, `fun.g`, `hilo.g` from their fixed sets. Anything else returns `[]` and leaves the state untouched.
+- `st.mult` returns to 1 as soon as a move ends (before a doubles re-roll wait and before the game ends).
+- A `trio` (or any bounty) that is refilled and met on the spot is never multiplied: only bounties completed by the
+  move itself are.
 - **`raid-call { p }`** (new event) is emitted when a `{type:'raid-call'}` is accepted at the fly corner, before the
   `raid` wait / `raid-miss`, so a host can tell an accepted call from an ignored action.
 - **Hi-lo payouts in a duel**: the Vegas stake comes back unmultiplied and only the winnings above it are multiplied
@@ -77,7 +89,8 @@ it is now ignored like any other invalid action.
 ```
 node tests/run.js                 # everything, ~10 s
 node tests/classic.test.js [n]    # classic regression (default 400 games)
-node tests/duel.rules.test.js     # 13 scripted scenarios, one per duel rule
+node tests/duel.rules.test.js     # 26 scripted scenarios: duel rules and review regressions
+node tests/fuzz.test.js           # malformed actions are ignored without a trace
 node tests/duel.sim.js [n] [--rounds r] [--json]     # n AI-vs-AI duels (default 2000, 25 rounds) + stats
 node tests/duel.ai.js [n]         # AI head-to-head against weakened versions of itself
 node tests/tune.js 1500 '{"name":"x","rounds":30,"DUEL":{"buyout":2}}' ...   # compare variants in parallel
@@ -87,45 +100,46 @@ The simulation asserts on every event: cash ≥ 0 and integer, 0 ≤ energy ≤ 
 bounties, `mult` before every `dice`, every wait answered by `ZB.ai` and accepted by the engine, no engine loop,
 every game ends.
 
-## Final stats per length (3000 seeded AI-vs-AI duels each; after the review fixes)
+## Final stats per length (3000 seeded AI-vs-AI duels each; after both review rounds)
 
 | stat | 20 rounds | 25 rounds (default) | 30 rounds | target |
 |---|---|---|---|---|
-| turns / rolls per game | 40 / 45.5 | 49.7 / 56.7 | 59.4 / 67.7 | |
+| turns / rolls per game | 39.9 / 45.5 | 49.7 / 56.7 | 59.3 / 67.6 | |
 | final phase | rounds 18–20 | rounds 22–25 | rounds 26–30 | |
-| bankruptcies, all / excluding last-round all-ins | 3.1 / 0.5% | 5.6 / 1.9% | 6.2 / 2.8% | ≤ 5% |
-| monopoly wins | 0.6% | 2.0% | 2.9% | |
-| seat 0 wins | 48.4% | 49.4% | 49.9% | ~50% |
-| player trailing at 60% of the game wins | **41.8%** | **40.3%** | **41.3%** | 35–40% |
-| games with a lead change in the final phase | **53.3%** | **49.8%** | **49.5%** | ≥ 45% |
-| close games (margin < 15% of total worth) | **51.7%** | **44.2%** | **41.1%** | ≥ 40% |
-| gap at mid-game → at the end (% of total worth) | 12.6 → 20.4 | 12.9 → 23.9 | 13.0 → 25.7 | no snowball |
-| lead changes per game | 6.4 | 7.1 | 7.9 | |
-| bounties per turn (per game) | 0.48 (19.2) | 0.48 (24.1) | 0.48 (28.7) | ≈ 0.45 / turn |
-| multiplier use x1 / x2 / x3 / x5 | 47 / 13 / 37 / 2% | 53 / 12 / 34 / 2% | 57 / 10 / 31 / 2% | |
-| raids per game (+ blocked) | **2.73** (+0.33) | **3.47** (+0.41) | **4.22** (+0.49) | ≥ 1.5 |
-| buyouts per game (offers) | **3.42** (4.9) | **5.28** (6.3) | **6.83** (7.5) | ≥ 1.5 |
-| tolls blocked by a shield per game | 1.50 | 2.09 | 2.62 | |
-| comeback turns per game | 9.9 | 12.5 | 14.9 | |
-| single cash moments ≥ $500 per game | 5.7 | 7.5 | 10.4 | |
-| median biggest toll in a game | $1,010 | $1,440 | $1,890 | |
-| trip fund wins per game | 1.6 | 2.0 | 2.4 | |
-| bank income / tolls per game | $14.8k / $2.7k | $17.3k / $4.6k | $20.4k / $7.0k | |
+| bankruptcies, all / excluding the last-round mover | 4.3 / 0.6% | 7.3 / 2.0% | 7.8 / 3.0% | ≤ 5% |
+| monopoly wins | 0.6% | 2.0% | 3.2% | |
+| seat 0 wins | 49.6% | 50.9% | 50.6% | ~50% |
+| player trailing at 60% of the game wins | **42.0%** | **40.4%** | **42.8%** | 35–40% |
+| games with a lead change in the final phase | **54.1%** | **50.5%** | **50.8%** | ≥ 45% |
+| close games (margin < 15% of total worth) | **54.5%** | **47.3%** | **43.5%** | ≥ 40% |
+| gap at mid-game → at the end (% of total worth) | 12.4 → 20.8 | 12.8 → 24.8 | 12.8 → 27.1 | no snowball |
+| lead changes per game | 6.5 | 7.2 | 8.0 | |
+| bounties per turn | 0.48 | 0.48 | 0.48 | ≈ 0.45 / turn |
+| multiplier use x1 / x2 / x3 / x5 | 46 / 13 / 38 / 3% | 52 / 12 / 34 / 2% | 57 / 11 / 31 / 2% | |
+| raids per game (+ blocked) | **2.73** (+0.33) | **3.47** (+0.41) | **4.21** (+0.48) | ≥ 1.5 |
+| buyouts per game (offers) | **3.41** (4.9) | **5.27** (6.3) | **6.82** (7.5) | ≥ 1.5 |
+| tolls blocked by a shield per game | 1.50 | 2.08 | 2.62 | |
+| comeback turns per game | 9.9 | 12.3 | 14.7 | |
+| single cash moments ≥ $500 per game | 5.7 | 7.6 | 10.4 | |
+| median biggest toll in a game | $1,000 | $1,470 | $1,960 | |
+| trip fund wins per game | 1.6 | 2.0 | 2.3 | |
+| bank income / tolls per game | $14.8k / $2.8k | $17.2k / $4.7k | $20.3k / $7.3k | |
 
 "Trailing at 60%" is measured at the start of round ⌊0.6 × rounds⌋ + 1 (13 / 16 / 19). The leader's share of total
-worth keeps growing after mid-game (about +8 / +11 / +13 points), but the comeback rule keeps the result open:
-a 60%-of-the-way deficit still wins ~41% of the time, and about half of all games change leader in the final phase.
+worth keeps growing after mid-game (+8 / +12 / +14 points), but the result stays open: a 60%-of-the-way deficit still
+wins 40–43% of the time and about half of all games change leader in the final phase.
 
-**Bankruptcies above 5%** at 25–30 rounds are mostly deliberate: on the very last roll a trailing AI now goes all-in
-(x5) when that raises its chance to win (review item 4), and some of those all-ins bust — a game it would have lost
-on worth anyway. Busts that are not the mover's bankruptcy in the last round are 0.5 / 1.9 / 2.8%.
-Seat 1 gained ~1 point from knowing the exact final position on the last roll; a smaller seat-1 start bonus
-($50 or $0) made no measurable difference, so it stays $100.
+**Bankruptcies above 5%** at 25–30 rounds come from the last roll: a trailing AI swings as hard as it can when the
+model sees no other way to win (review round 2, item B), and sometimes that ends in bankruptcy, in a game it would
+have lost on worth anyway. The fallback picks the largest multiplier *without* a modelled bankruptcy, which cut
+these from 7.7 / 12.4 / 14.2% to the numbers above; the remaining ones come from stops the model only knows on
+average (cards, taxes). Every other bankruptcy: 0.6 / 2.0 / 3.0%.
 
 AI head-to-head at 25 rounds (2000 games per line, seats alternated; win % of the full AI): vs a naive duel player
-(always x1, never buys out or raids at the corner) **75.3%**, vs never multiplying 71.5%, vs always x3 64.2%, vs never
-buying out 62.1%, vs always buying out 49.8%, vs never raiding at the corner 50.1%, vs random raid target 51.3%.
-The last-roll logic alone is worth 52.7% vs the old money-maximising last roll (8000 games).
+(always x1, never buys out or raids at the corner) **74.8%**, vs never multiplying 71.2%, vs always x3 65.4%, vs never
+buying out 61.9%, vs always buying out 49.5%, vs never raiding at the corner 50.3%, vs random raid target 51.0%.
+The last-roll logic (P(win), opponent reply model) is worth 53.1% vs a money-maximising last roll (8000 games), and it
+also evened out seats (seat 0 was 48–49%).
 
 ## Tuning decisions (in the order they were made)
 
@@ -184,7 +198,14 @@ Decisions 1–11 were made with 15-round games (then the default; "R10" = round 
     design). Low items done too: bounty energy at the cap, `raid-call` event, AI takes instant monopoly buys and fly
     targets, `ZB.deckSize`. The buyout value is now split into income from the opponent's remaining turns and tolls
     we no longer pay on our own remaining turns, with region bonuses scaled by the opponent's turns left.
-14. Checked and left alone (no measurable gain): energy +3/turn, cap 15, x5 at 5–6⚡, final tolls ×3 (more busts,
+14. **Second review round**: strict action validation with a fuzz test (`tests/fuzz.test.js`: ~114k malformed
+    actions over ~20k decisions of classic and duel games, all return `[]` with the state byte-identical); AI last
+    roll models the opponent's best reply (its outlook, turn energy, comeback) instead of a fixed cushion, counts a
+    pending skip, and when nothing wins swings with the largest multiplier that cannot bust; defensive monopoly
+    blocks (buy / fly to a city that would give the opponent its 3rd region); hi-lo `pay` fields; no multiplier on
+    bounties met by a refill; `st.mult` reset when the move ends; `bounty-progress` event; lost Vegas stake in the pot
+    before the `hilo` event. Regression test for each in `tests/duel.rules.test.js` (26 tests).
+15. Checked and left alone (no measurable gain): energy +3/turn, cap 15, x5 at 5–6⚡, final tolls ×3 (more busts,
     fewer final lead changes), AI energy value 14–32, AI risk 0.6–1.7, AI reserve for buying.
 
 Not done / ideas: the duel economy is cash-rich in the second half, so buying
