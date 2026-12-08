@@ -45,6 +45,7 @@
   const D_OPTS = (ZB.DUEL && ZB.DUEL.roundOptions) || [20, 25, 30], D_DEF = (ZB.DUEL && ZB.DUEL.rounds) || 25;
   let cfg = { mode: 'classic', n: 3, humans: 1, rounds: 30, opp: 'ai', drounds: D_DEF };
   let fast = false, busy = false, run = 0, pick = null, chips = [], history = [], lastFocus = null, signKey = '', sweepTimer = 0;
+  let curEv = '', curAt = 0;
   let duelView = false, shownRound = 0, comeback = [false, false];
   const cameBack = (s, p) => { const a = worthOf(s, p), b = worthOf(s, 1 - p); return a < b; }; // the board is dressed for a duel (in a duel game, or the lobby has duel picked)
   let stats = null;     // what happened this game, for the victory screen
@@ -358,7 +359,7 @@
     board.classList.add('sweep');
     clearTimeout(sweepTimer);
     // ?debug: a read-only look at the replay state, for automated tests
-  if (/[?&]debug\b/.test(location.search)) window.__zbui = () => ({ busy, run, seq: net.seq, queue: net.queue.length, inbox: net.inbox.length, host: amHost(), wait: st && st.wait, round: st && st.round, clock: clock.end ? clock.end - Date.now() : 0 });
+  if (/[?&]debug\b/.test(location.search)) window.__zbui = () => ({ busy, run, seq: net.seq, queue: net.queue.length, inbox: net.inbox.length, host: amHost(), wait: st && st.wait, round: st && st.round, clock: clock.end ? clock.end - Date.now() : 0, ev: curEv, evFor: Date.now() - curAt, sheet: !sheet.hidden && sheetBody.textContent.slice(0, 30), fx: Array.from(document.querySelectorAll('[class^="fx-"]')).map((x) => x.className).slice(0, 6) });
   sweepTimer = setTimeout(() => board.classList.remove('sweep'), 1700);
   }
 
@@ -1072,6 +1073,7 @@
     for (const e of evs) {
       if (id !== run) return;
       // one event that fails to draw must never freeze the game: report it and carry on
+      curEv = e && e.t; curAt = Date.now();
       try { await show(e); } catch (err) { try { console.error('show ' + (e && e.t), err); } catch (x) { /* fine */ } if (e && e.s) { try { render(e.s); } catch (x) { /* fine */ } } }
     }
     if (id !== run) return;
