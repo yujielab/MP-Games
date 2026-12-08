@@ -36,6 +36,7 @@
   // the price of a stop and the cost of an upgrade in this game's mode (a duel can price them differently)
   const price = (i, s) => (ZB.priceOf ? ZB.priceOf(i, s || view || st) : SPACES[i].p);
   const upPrice = (i, s) => ZB.upCost(i, s || view || st);
+  const FT = () => (ZB.DUEL && ZB.DUEL.finalToll) || 2, FL = () => (ZB.DUEL && ZB.DUEL.finalLap) || 2;
   const raw = (ms) => new Promise((r) => setTimeout(r, ms));
   // The board is laid out as it is seen from the start corner: ten stops across and seven down, start in the near
   // corner, the route leaving along the bottom row. Stops on the rim are one unit wide and one and a half deep.
@@ -215,7 +216,7 @@
       c.classList.toggle('cur', !!st && !st.over && s.cur === p);
       // low cash: less than the biggest toll an opponent could charge right now
       let worst = 0;
-      if (st && !st.over && !s.out[p]) s.owner.forEach((o, i) => { if (o >= 0 && o !== p && !s.out[o]) worst = Math.max(worst, ZB.toll(s, i) * (s.final ? 2 : 1)); });
+      if (st && !st.over && !s.out[p]) s.owner.forEach((o, i) => { if (o >= 0 && o !== p && !s.out[o]) worst = Math.max(worst, ZB.toll(s, i) * (s.final ? FT() : 1)); });
       c.classList.toggle('low', worst > 0 && now < worst && !s.out[p]);
       c.classList.toggle('out', s.out[p]);
       c.setAttribute('aria-label', `${SEATS[p].name}，${s.out[p] ? '已破产' : `现金 ${money(now)}，${mine.length} 处产业${n ? `，${n} 张会员卡` : ''}`}`);
@@ -278,7 +279,7 @@
         const me = decider(p) === 'me' && !hotseat();
         say(`${who(p)} 到了<b>垄断赛点</b>：再拿下 ${list.map((i) => label(i)).join(' / ')} 就直接获胜。`);
         fx('sfx', 'alarm');
-        fx('banner', me ? '垄断赛点!' : `${SEATS[p].name} 垄断赛点!`, { tone: me ? 'gold' : 'red', sub: `再拿下 ${list.map((i) => label(i)).join(' / ')} 就直接获胜`, ms: 1500 });
+        fx('banner', me ? '垄断赛点!' : `${SEATS[p].name} 垄断赛点!`, { tone: me ? 'gold' : 'red', sub: `再拿下 ${list.map((i) => label(i)).join(' / ')} 就直接获胜`, ms: 1700, pulse: true });
       }
       if (!list.length) mpShown[p] = false;
     });
@@ -648,9 +649,9 @@
   // How long the game waits for a money effect, by size (SPEC §6): small ones are quick, big ones get their moment.
   const budget = (amt) => (amt >= 300 ? 1900 : amt >= 100 ? 1350 : 850);
   const multTag = (e) => (e.m > 1 ? e.m : 0); // the multiplier the player chose; the final ×2 is named separately
-  // （x3 · 决胜翻倍 · 含逆袭 +$300）: what made an amount bigger, in words
-  const tagOf = (e, more) => { const t = [e.m > 1 ? 'x' + e.m : '', e.x > 1 ? '决胜翻倍' : '', more || ''].filter(Boolean); return t.length ? `（${t.join(' · ')}）` : ''; };
-  const labelX = (lab, e) => (e.x > 1 ? `${lab} · 决胜翻倍` : lab);
+  // （x3 · 决胜 ×1.5 · 含逆袭 +$300）: what made an amount bigger, in words
+  const tagOf = (e, more) => { const t = [e.m > 1 ? 'x' + e.m : '', e.x > 1 ? `决胜 ×${e.x}` : '', more || ''].filter(Boolean); return t.length ? `（${t.join(' · ')}）` : ''; };
+  const labelX = (lab, e) => (e.x > 1 ? `${lab} · 决胜 ×${e.x}` : lab);
   // a gain: the number pops over the player's piece and the bills fly from `from` into their panel
   async function gainFx(p, amt, s, o) {
     o = o || {};
@@ -832,7 +833,7 @@
           const line = `${who(p)} 付给 ${who(e.to)} ${fee} ${money(e.amt)}${tagOf(e)}。`;
           signSpace(e.i, s, line); say(line);
           pop(e.i);
-          await payFx(p, e.amt, chips[e.to], s, { label: labelX(fee, e), m, size: e.amt >= 600 ? 'xl' : undefined });
+          await payFx(p, e.amt, chips[e.to], s, { label: labelX(e.react ? `${fee} · 加价` : fee, e), m, size: e.amt >= 600 ? 'xl' : undefined });
         } else if (e.why === 'gas') {
           const line = `${who(p)} 加油花了 ${money(e.amt)}${tagOf(e)}，进了旅行基金。`;
           signSpace(e.i, s, line); say(line);
@@ -846,7 +847,7 @@
         } else if (e.why === 'bet') render(s);
         else {
           say(`${who(p)} 付了 ${money(e.amt)}${tagOf(e)}。`);
-          await payFx(p, e.amt, toEl(e.to), s, { label: e.why === 'card' ? '罚款' : '', m });
+          await payFx(p, e.amt, toEl(e.to), s, { label: e.why === 'card' || e.why === 'fine' ? '罚款' : '', m });
         }
         break;
       }
@@ -1111,9 +1112,9 @@
       case 'final':
         render(s); setRound(s);
         const nf = Math.max(1, (st.rounds || 0) - (s.finalFrom || st.finalFrom || st.rounds) + 1);
-        say(`<b>决胜时刻</b>：最后 ${nf} 回合，过路费和起点旅费翻倍，开放 x5 倍率。`);
+        say(`<b>决胜时刻</b>：最后 ${nf} 回合，过路费 ×${FT()}，起点旅费 ×${FL()}，开放 x5 倍率。`);
         fx('sfx', 'alarm'); fx('flash', '#ff5a3c');
-        await upTo(fx('banner', '决胜时刻', { tone: 'red', sub: `最后 ${nf} 回合 · 过路费翻倍 · x5 倍率开放`, ms: 2600 }), 3000);
+        await upTo(fx('banner', '决胜时刻', { tone: 'red', sub: `最后 ${nf} 回合 · 过路费 ×${FT()} · x5 倍率开放`, ms: 2600 }), 3000);
         break;
       case 'over':
         render(s);
@@ -1327,7 +1328,7 @@
     const p = w.p, s = view;
     if (w.k === 'roll') {
       signTurn(p, !!w.again, s);
-      if (isDuel() && lastRollOf(p) && !lastShown[p]) { lastShown[p] = true; fx('banner', '最后一掷!', { tone: 'red', sub: `${SEATS[p].name}的最后一次掷骰`, ms: 1300 }); }
+      if (isDuel() && lastRollOf(p) && !lastShown[p]) { lastShown[p] = true; fx('banner', '最后一掷!', { tone: 'red', sub: `${SEATS[p].name}的最后一次掷骰`, ms: 1500, pulse: true }); }
       if (isDuel()) launchPad(w);
       else buttons([{ t: w.again ? '再掷一次' : '掷骰子', main: true, cta: true, go: () => dispatch({ type: 'roll' }) }]);
     } else if (w.k === 'buy') {
@@ -2341,7 +2342,7 @@
   function opening() {
     if (!isDuel() || reduced) return Promise.resolve();
     busy = true;
-    const side = (p) => ({ name: SEATS[p].name, color: `var(--p${p})`, html: pieceFlat(p) });
+    const side = (p) => ({ name: SEATS[p].name, color: `var(--p${p})`, html: badge(p) });
     const mins = { 20: 10, 30: 20, 40: 25 }[st.rounds];
     return upTo(fx('versus', { left: side(0), right: side(1), sub: `${st.rounds} 回合${mins ? ` · 约 ${mins} 分钟` : ''}` }), 2000).then(() => { busy = false; });
   }
