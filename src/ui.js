@@ -33,6 +33,9 @@
   const GAMES = { wheel: '幸运转盘', quiz: '知识问答', hilo: '猜大小' };
   const label = (i) => SPACES[i].road || SPACES[i].n;
   const english = (i) => (SPACES[i].t === 'gas' ? SPACES[i].en : `${SPACES[i].en}, ${SPACES[i].ab}`);
+  // the price of a stop and the cost of an upgrade in this game's mode (a duel can price them differently)
+  const price = (i, s) => (ZB.priceOf ? ZB.priceOf(i, s || view || st) : SPACES[i].p);
+  const upPrice = (i, s) => ZB.upCost(i, s || view || st);
   const raw = (ms) => new Promise((r) => setTimeout(r, ms));
   // The board is laid out as it is seen from the start corner: ten stops across and seven down, start in the near
   // corner, the route leaving along the bottom row. Stops on the rim are one unit wide and one and a half deep.
@@ -42,7 +45,7 @@
 
   let st = null;      // engine state; null while the lobby is showing
   let view = null;    // the snapshot currently drawn
-  const D_OPTS = (ZB.DUEL && ZB.DUEL.roundOptions) || [20, 25, 30], D_DEF = (ZB.DUEL && ZB.DUEL.rounds) || 25;
+  const D_OPTS = (ZB.DUEL && ZB.DUEL.roundOptions) || [20, 30, 40], D_DEF = (ZB.DUEL && ZB.DUEL.rounds) || 30;
   let cfg = { mode: 'classic', n: 3, humans: 1, rounds: 30, opp: 'ai', drounds: D_DEF };
   let fast = false, busy = false, run = 0, pick = null, chips = [], history = [], lastFocus = null, signKey = '', sweepTimer = 0;
   let curEv = '', curAt = 0;
@@ -188,7 +191,7 @@
       }
       c.built = key;
       stops[i].style.fill = o < 0 ? '' : `var(--p${o})`;
-      tops[i].setAttribute('aria-label', o < 0 ? `${sp.n}，没有主人，售价 ${money(sp.p)}` : `${sp.n}，${SEATS[o].name}的${park ? '公园' : LEVELS[s.level[i]]}，${park ? '门票' : '过路费'} ${money(ZB.toll(b, i))}`);
+      tops[i].setAttribute('aria-label', o < 0 ? `${sp.n}，没有主人，售价 ${money(price(i, s))}` : `${sp.n}，${SEATS[o].name}的${park ? '公园' : LEVELS[s.level[i]]}，${park ? '门票' : '过路费'} ${money(ZB.toll(b, i))}`);
     });
     chips.forEach((c, p) => {
       const cash = c.querySelector('.cash'), was = cash.dataset.v === undefined ? null : +cash.dataset.v, now = s.cash[p];
@@ -409,7 +412,7 @@
     if (ZB.ownable(i)) {
       const o = s.owner[i], park = sp.t === 'park', fee = park ? '门票' : '过路费';
       const facts = o < 0
-        ? `<span>售价 <b>${money(sp.p)}</b></span><span>${fee} <b>${money(park ? ZB.parkFee ? ZB.parkFee(1, s) : RULES.park[0] : ZB.cityToll(sp.p, 0, 1, s))}</b> 起</span>`
+        ? `<span>售价 <b>${money(price(i, s))}</b></span><span>${fee} <b>${money(park ? ZB.parkFee ? ZB.parkFee(1, s) : RULES.park[0] : ZB.cityToll(sp.p, 0, 1, s))}</b> 起</span>`
         : `<span>${who(o)} 的${park ? '公园' : LEVELS[s.level[i]]}</span><span>${fee} <b>${money(ZB.toll(b, i))}</b></span>`;
       setSign({ kind: 'place', g: `var(--${park ? 'park' : sp.g})`, tab: park ? '国家公园' : REGIONS[sp.g].n, title: sp.n, en, text, facts, pic: i });
     } else if (DECK[sp.t]) {
@@ -514,7 +517,7 @@
     el.style.setProperty('--pd', `var(--p${p}d)`);
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = `<span class="dh"><small>${park ? '国家公园' : REGIONS[sp.g].n}地契</small><b>${sp.n}</b></span><span class="pv">${art(i)}</span>`
-      + `<span class="dl"><i>售价</i><b>${money(sp.p)}</b></span><span class="dl"><i>${park ? '门票' : '过路费'}</i><b>${money(ZB.toll(b, i))}</b></span>`
+      + `<span class="dl"><i>售价</i><b>${money(price(i, s))}</b></span><span class="dl"><i>${park ? '门票' : '过路费'}</i><b>${money(ZB.toll(b, i))}</b></span>`
       + `<span class="who">${badge(p)}${SEATS[p].name}</span><span class="stamp">${mark || '已购入'}</span>`;
     document.body.appendChild(el);
     const W = el.offsetWidth, H = el.offsetHeight, vw = innerWidth, vh = innerHeight;
@@ -620,7 +623,9 @@
   // ------------------------------------------------------------------ money on the move
   // How long the game waits for a money effect, by size (SPEC §6): small ones are quick, big ones get their moment.
   const budget = (amt) => (amt >= 300 ? 1900 : amt >= 100 ? 1350 : 850);
-  const multTag = (e) => (e.m > 1 ? e.m : 0) * (e.x > 1 ? e.x : 1) || (e.x > 1 ? e.x : 0);
+  const multTag = (e) => (e.m > 1 ? e.m : 0); // the multiplier the player chose; the final ×2 is named separately
+  // （x3 · 决胜翻倍 · 含逆袭 +$300）: what made an amount bigger, in words
+  const tagOf = (e, more) => { const t = [e.m > 1 ? 'x' + e.m : '', e.x > 1 ? '决胜翻倍' : '', more || ''].filter(Boolean); return t.length ? `（${t.join(' · ')}）` : ''; };
   const labelX = (lab, e) => (e.x > 1 ? `${lab} · 决胜翻倍` : lab);
   // a gain: the number pops over the player's piece and the bills fly from `from` into their panel
   async function gainFx(p, amt, s, o) {
@@ -749,7 +754,7 @@
         await pause(450);
         break;
       case 'lap':
-        say(`${who(p)} 经过起点，领到旅费 ${money(e.amt)}${multTag(e) ? `（x${multTag(e)}）` : ''}。`);
+        say(`${who(p)} 经过起点，领到旅费 ${money(e.amt)}${tagOf(e, e.cb ? `含逆袭 +${money(e.cb)}` : '')}。`);
         await gainFx(p, e.amt, s, { from: tops[0], label: labelX('起点旅费', e), m: multTag(e) });
         break;
       case 'buy':
@@ -789,12 +794,12 @@
         const m = multTag(e);
         if (e.why === 'toll') {
           const fee = SPACES[e.i].t === 'park' ? '门票' : '过路费';
-          const line = `${who(p)} 付给 ${who(e.to)} ${fee} ${money(e.amt)}${m ? `（x${m}）` : ''}。`;
+          const line = `${who(p)} 付给 ${who(e.to)} ${fee} ${money(e.amt)}${tagOf(e)}。`;
           signSpace(e.i, s, line); say(line);
           pop(e.i);
           await payFx(p, e.amt, chips[e.to], s, { label: labelX(fee, e), m, size: e.amt >= 600 ? 'xl' : undefined });
         } else if (e.why === 'gas') {
-          const line = `${who(p)} 加油花了 ${money(e.amt)}${m ? `（x${m}）` : ''}，进了旅行基金。`;
+          const line = `${who(p)} 加油花了 ${money(e.amt)}${tagOf(e)}，进了旅行基金。`;
           signSpace(e.i, s, line); say(line);
           await payFx(p, e.amt, potEl(), s, { label: labelX('油钱', e), m });
         } else if (e.why === 'gift') {
@@ -805,7 +810,7 @@
           await payFx(p, e.amt, potEl(), s, { label: '税', m });
         } else if (e.why === 'bet') render(s);
         else {
-          say(`${who(p)} 付了 ${money(e.amt)}${m ? `（x${m}）` : ''}。`);
+          say(`${who(p)} 付了 ${money(e.amt)}${tagOf(e)}。`);
           await payFx(p, e.amt, toEl(e.to), s, { label: e.why === 'card' ? '罚款' : '', m });
         }
         break;
@@ -814,7 +819,7 @@
         const m = multTag(e), lab = { quiz: '答对了', hilo: '猜大小', pot: '半个基金', noup: '补偿', raid: '拆迁补偿' }[e.why] || '奖金';
         if (e.why === 'noup') say(`${who(p)} 没有能升级的城市，改领 ${money(e.amt)}。`);
         else if (e.why === 'pot') say(`${who(p)} 领走一半旅行基金 ${money(e.amt)}。`);
-        else if (!e.why || e.why === 'card') say(`${who(p)} 得到 ${money(e.amt)}${m ? `（x${m}）` : ''}。`);
+        else if (!e.why || e.why === 'card') say(`${who(p)} 得到 ${money(e.amt)}${tagOf(e)}。`);
         if (e.amt >= 300 && decider(p) === 'me' && !fast) {
           render(s);
           await rewardFx(p, { ribbon: '大丰收', title: `${lab} ${money(e.amt)}`, items: [{ kind: 'cash', amount: e.amt, label: m ? `x${m} 倍率` : lab }] });
@@ -917,8 +922,8 @@
         break;
       case 'pot': {
         const m = multTag(e);
-        signSpace(s.pos[p], s, `${who(p)} 领走了旅行基金 ${money(e.amt)}${m ? `（x${m}）` : ''}。`);
-        say(`${who(p)} 在夏威夷领走旅行基金 ${money(e.amt)}${m ? `（x${m}）` : ''}。`);
+        signSpace(s.pos[p], s, `${who(p)} 领走了旅行基金 ${money(e.amt)}${tagOf(e)}。`);
+        say(`${who(p)} 在夏威夷领走旅行基金 ${money(e.amt)}${tagOf(e)}。`);
         if (e.amt <= 0) { render(s); await pause(600); break; }
         { const r = potEl().getBoundingClientRect(); fx('fireworks', r.left + r.width / 2, r.top, 3); }
         if (decider(p) === 'me' && !fast) {
@@ -1269,7 +1274,7 @@
     } else if (w.k === 'buy') {
       signSpace(w.i, s);
       buttons([
-        { t: `买下 <b>${money(SPACES[w.i].p)}</b>`, main: true, go: () => dispatch({ type: 'buy', yes: true }) },
+        { t: `买下 <b>${money(price(w.i, s))}</b>`, main: true, go: () => dispatch({ type: 'buy', yes: true }) },
         { t: '不买', go: () => dispatch({ type: 'buy', yes: false }) },
       ]);
     } else if (w.k === 'up') {
@@ -1594,15 +1599,15 @@
       const o = s.owner[i], k = o < 0 ? 1 : ZB.countRegion(b, o, sp.g);
       kind = 'place'; g = `var(--${sp.g})`;
       pills = `<span class="pill" style="--g:${g}">${REGIONS[sp.g].n}</span>` + pills;
-      body = `<p>${o < 0 ? `还没有主人，售价 <b class="n">${money(sp.p)}</b>。` : `${who(o)} 的产业。${SEATS[o].name}在${REGIONS[sp.g].n}有 ${k} 座城市。`}</p>`
+      body = `<p>${o < 0 ? `还没有主人，售价 <b class="n">${money(price(i, s))}</b>。` : `${who(o)} 的产业。${SEATS[o].name}在${REGIONS[sp.g].n}有 ${k} 座城市。`}</p>`
         + `<table class="tolls"><caption>别人停在这里要付的过路费</caption>${LEVELS.map((nm, l) => `<tr class="${o >= 0 && l === s.level[i] ? 'now' : ''}"><th>${pips(l)}${nm}</th><td>${money(ZB.cityToll(sp.p, l, k, s))}</td></tr>`).join('')}</table>`
         + (i === ZB.VEGAS ? `<p>不管这里是谁的，停下时都可以下注 ${money(HILO.stake)} 玩猜大小。</p>` : '')
-        + `<p class="fine">每升一级花 ${money(ZB.upCost(i))}。${REGIONS[sp.g].n}一共 ${ZB.regionSize(sp.g)} 座城市，每多拥有一座，过路费加 ${RULES.regionStep * 100}%。</p>`;
+        + `<p class="fine">每升一级花 ${money(upPrice(i, s))}。${REGIONS[sp.g].n}一共 ${ZB.regionSize(sp.g)} 座城市，每多拥有一座，过路费加 ${RULES.regionStep * 100}%。</p>`;
     } else if (sp.t === 'park') {
       const o = s.owner[i], k = o < 0 ? 0 : ZB.countParks(b, o);
       kind = 'place'; g = 'var(--park)';
       pills = `<span class="pill" style="--g:${g}">国家公园</span>` + pills;
-      body = `<p>${o < 0 ? `还没有主人，售价 <b class="n">${money(sp.p)}</b>。` : `${who(o)} 的公园。${SEATS[o].name}一共有 ${k} 座公园。`}</p>`
+      body = `<p>${o < 0 ? `还没有主人，售价 <b class="n">${money(price(i, s))}</b>。` : `${who(o)} 的公园。${SEATS[o].name}一共有 ${k} 座公园。`}</p>`
         + `<table class="tolls"><caption>门票按主人拥有的公园数量算</caption>${RULES.park.map((v, n) => `<tr class="${n + 1 === k ? 'now' : ''}"><th>${n + 1} 座公园</th><td>${money(ZB.parkFee ? ZB.parkFee(n + 1, s) : v)}</td></tr>`).join('')}</table>`
         + '<p class="fine">公园不能升级。</p>';
     } else if (DECK[sp.t]) {
@@ -1657,7 +1662,7 @@
       const own = ZB.ownable(i), o = own ? s.owner[i] : -1, park = sp.t === 'park';
       const kind = sp.t === 'city' ? REGIONS[sp.g].n : park ? '国家公园' : DECK[sp.t] ? DECK[sp.t].tab : sp.t === 'fun' ? '小游戏' : sp.s || sp.st;
       const sub = o >= 0 ? `${kind}，${SEATS[o].name}的${park ? '公园' : LEVELS[s.level[i]]}` : kind;
-      const right = !own ? '' : o < 0 ? `<span class="val">${money(sp.p)}</span>` : `<span class="val"><b class="pn" style="--pc:var(--p${o})">${money(ZB.toll(b, i))}</b></span>`;
+      const right = !own ? '' : o < 0 ? `<span class="val">${money(price(i, s))}</span>` : `<span class="val"><b class="pn" style="--pc:var(--p${o})">${money(ZB.toll(b, i))}</b></span>`;
       const g = sp.g ? `var(--${sp.g})` : park ? 'var(--park)' : DECK[sp.t] ? DECK[sp.t].g : sp.t === 'fun' ? 'var(--fun)' : 'var(--paint)';
       return `<li class="tap" style="--g:${g}"><button type="button" class="rowbtn" data-space="${i}"><span class="pv">${art(i)}</span><span class="nm">${sp.road ? `${sp.n}（${sp.road}）` : sp.n}<small>${sub}</small></span>${right}</button></li>`;
     }).join('');

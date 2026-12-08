@@ -73,9 +73,9 @@
     </div>
     <div class="opt duel-only"><span id="lab-d">玩几回合</span>
       <div class="seg" role="radiogroup" aria-labelledby="lab-d">
-        <label><input type="radio" name="d" id="d20" value="20"><span class="two">20<small>约 15 分钟</small></span></label>
-        <label><input type="radio" name="d" id="d25" value="25" checked><span class="two">25<small>约 20 分钟</small></span></label>
-        <label><input type="radio" name="d" id="d30" value="30"><span class="two">30<small>约 25 分钟</small></span></label>
+        <label><input type="radio" name="d" id="d20" value="20"><span class="two">20<small>约 10 分钟 · 快速</small></span></label>
+        <label><input type="radio" name="d" id="d30" value="30" checked><span class="two">30<small>约 20 分钟 · 标准</small></span></label>
+        <label><input type="radio" name="d" id="d40" value="40"><span class="two">40<small>约 25 分钟 · 持久</small></span></label>
       </div>
     </div>
     <div class="opt classic-only"><span id="lab-n">几个人玩</span>
@@ -148,7 +148,7 @@
   <p>回合用完时，现金加产业总值最高的人获胜。别人都破产了，剩下的人直接获胜。选“不限”时最多玩 200 回合。</p>
   <p class="fine">每一格上印着这一站的图片。买下以后，格子边框变成主人的颜色，地上盖起一栋屋顶是主人颜色的房子，公园里是一座小木屋。点任何一格可以看它的大图、售价和过路费，点上方的玩家可以看他的产业。</p>
   <h3 class="duel-h">双人对决</h3>
-  <p>两个人一对一，默认 25 回合，大约 20 分钟。基本玩法和经典模式一样，另外多了这些：</p>
+  <p>两个人一对一，默认 30 回合，大约 20 分钟。基本玩法和经典模式一样，另外多了这些：</p>
   <ul class="rows guide duel-guide">
     <li style="--g:var(--yellow)"><span class="gi">⚡</span><span class="nm">能量与倍率<small>开局 5 点能量，每回合 +2，最多 12。掷骰子前选倍率：x1 免费，x2 花 1 点，x3 花 4 点，决胜时刻还有 x5（7 点）。这一步里你收到和付出的钱都乘上倍率：过路费、奖金、罚款、起点旅费、旅行基金都算。买地和升级不算。</small></span></li>
     <li style="--g:var(--sw)"><span class="gi">★</span><span class="nm">悬赏<small>棋盘上方总有三张悬赏，两人比谁先完成。先完成的人立刻领奖：现金、能量、防护罩，有的还送一次拆迁队，然后换上一张新的。没人完成的悬赏过几回合会换掉。</small></span></li>
@@ -156,7 +156,7 @@
     <li style="--g:var(--fate)"><span class="gi">✸</span><span class="nm">拆迁队<small>选对手的一座城市：有建筑就拆掉一层，空地就收回银行。对手有防护罩会挡掉。来源：机会卡“拆迁队”、转盘，停在航天中心时也可以不飞，改叫拆迁队。</small></span></li>
     <li style="--g:var(--mid)"><span class="gi">⇄</span><span class="nm">强行收购<small>在对手的城市付完过路费后，如果钱够，可以花投入总额的 1.5 倍把它买过来，建筑保留。城市地标买不走。</small></span></li>
     <li style="--g:var(--gold)"><span class="gi">$</span><span class="nm">旅行基金<small>每回合自动涨 $20，停在夏威夷就全部领走。</small></span></li>
-    <li style="--g:var(--bad)"><span class="gi">!</span><span class="nm">决胜时刻<small>最后几回合（20 回合的对局是最后 3 回合，25 回合 4 回合，30 回合 5 回合）：过路费和起点旅费翻倍，开放 x5 倍率。</small></span></li>
+    <li style="--g:var(--bad)"><span class="gi">!</span><span class="nm">决胜时刻<small>最后几回合（大约最后 15% 的回合：20 回合的对局是最后 3 回合，30 回合 5 回合，40 回合 6 回合）：过路费和起点旅费翻倍，开放 x5 倍率。</small></span></li>
     <li style="--g:var(--good)"><span class="gi">↑</span><span class="nm">逆袭<small>身家不到对手的 80% 时，每回合多得 2 点能量，经过起点多领一大笔旅费（约 $300）。</small></span></li>
   </ul>
   <p><b>怎么赢：</b>对手破产；或者同时拥有某 3 个地区的全部城市（垄断），立刻获胜；否则回合用完时身家（现金加产业）高的人赢。</p>
