@@ -38,11 +38,14 @@ const ZB = (() => {
     shieldMax: 3,
     comeback: 0.75,                // worth below this share of the opponent's → comeback
     comebackEnergy: 1,
-    comebackLap: 50,
+    comebackLap: 250,              // tuned up from 50: it is multiplied, so a trailing player can swing for a big lap
     finalRounds: 3,
     finalToll: 2,
     finalLap: 2,
     monopoly: 3,                   // complete regions needed for an instant win
+    bountyTtl: 4,                  // rounds a bounty stays on the board unclaimed before it is replaced
+    bountyMult: true,              // bounty cash claimed by the mover is multiplied by the move's multiplier
+    tollFactor: 1.25,              // duel tolls and park fees = classic × this (one opponent instead of up to three)
   };
 
   // Bounties: need = progress to claim; prize = { cash, energy, shield }. x is the UI text.
@@ -53,7 +56,7 @@ const ZB = (() => {
     up:     { x: '升级一次城市', need: 1, prize: { cash: 150, energy: 1 } },
     double: { x: '掷出对子', need: 1, prize: { energy: 3 } },
     big:    { x: '一次掷出 10 点以上', need: 1, prize: { cash: 120, energy: 2 } },
-    card:   { x: '抽 2 张机会/命运卡', need: 2, prize: { cash: 80, shield: 1 } },
+    card:   { x: '抽一张机会/命运卡', need: 1, prize: { cash: 80, shield: 1 } },
     park:   { x: '停在国家公园', need: 1, prize: { cash: 100, energy: 2 } },
     mult:   { x: '用倍率掷一次骰子', need: 1, prize: { energy: 4 } },
     game:   { x: '玩一次小游戏', need: 1, prize: { cash: 150 } },
@@ -135,6 +138,7 @@ const ZB = (() => {
     // duel only (never in a classic deck; appended so classic card indexes stay the same)
     { n: '拆迁队', k: 'raid', duel: true, x: '你雇来一支拆迁队，挑对手的一座城市拆掉一层。' },
     { n: '拆迁队', k: 'raid', duel: true, x: '拆迁队整装待命，对手的哪座城市先倒？' },
+    { n: '城市更新', k: 'raid', duel: true, x: '市政府批准了你的“城市更新”计划：对手的一座城市要拆掉一层。' },
     { n: '能量饮料', k: 'energy', a: 3, duel: true, x: '一罐冰镇能量饮料下肚，精神百倍。' },
   ];
   const FATE = [
@@ -158,6 +162,8 @@ const ZB = (() => {
     { n: '岔路口', k: 'choice', x: '前面有个岔路口。', o: [
       { b: '抄近路', k: 'move', a: 4, x: '抄近路，前进四站。' },
       { b: '原地休息', k: 'gain', a: 50, x: '在路边休息，顺手卖了点纪念品，得 $50。' }] },
+    // duel only
+    { n: '地产风云', k: 'raid', duel: true, x: '地产圈风云突变，你抓住机会叫来拆迁队，对准对手的一座城市。' },
   ];
 
   // The carnival's prize wheel, clockwise from the top.
@@ -235,11 +241,12 @@ const ZB = (() => {
       out: false, outAt: 0, laps: 0, risk: p.ai ? 0.75 + rnd() * 0.6 : 1, shield: 0,
     }));
     const chance = CHANCE.map((_, i) => i).filter((i) => duel || !CHANCE[i].duel);
+    const fate = FATE.map((_, i) => i).filter((i) => duel || !FATE[i].duel);
     const st = {
       v: 2, players,
       owner: new Array(N).fill(-1), level: new Array(N).fill(0),
       pot: RULES.potSeed,
-      decks: { chance: { list: shuffle(chance), pos: 0 }, fate: { list: shuffle(FATE.map((_, i) => i)), pos: 0 }, quiz: { list: shuffle(QUIZ.map((_, i) => i)), pos: 0 } },
+      decks: { chance: { list: shuffle(chance), pos: 0 }, fate: { list: shuffle(fate), pos: 0 }, quiz: { list: shuffle(QUIZ.map((_, i) => i)), pos: 0 } },
       cur: 0, round: 1, rounds: cfg.rounds || 0, rolls: 0, dice: [0, 0],
       queue: [{ op: 'turn' }], wait: null, over: null, tick: 0,
     };
@@ -249,7 +256,7 @@ const ZB = (() => {
       st.finalFrom = Math.max(1, st.rounds - DUEL.finalRounds + 1);
       st.final = false;
       st.mult = 1;
-      for (const p of players) { p.energy = DUEL.energy0; p.cb = false; }
+      for (const p of players) { p.energy = DUEL.energy0; p.cb = false; p.prem = 0; }
       st.decks.bounty = { list: shuffle(Object.keys(BOUNTIES)), pos: 0 };
       st.bounties = [];
       for (let b = 0; b < 3; b++) st.bounties.push(newBounty(st));
@@ -264,7 +271,7 @@ const ZB = (() => {
       const id = d.list[d.pos++];
       if (onBoard.indexOf(id) >= 0) continue;
       const B = BOUNTIES[id];
-      return { id, need: B.need, have: [0, 0], prize: Object.assign({}, B.prize) };
+      return { id, need: B.need, have: [0, 0], prize: Object.assign({}, B.prize), ttl: DUEL.bountyTtl };
     }
     throw new Error('bounty deck');
   }
@@ -278,7 +285,7 @@ const ZB = (() => {
     if (st.mode === 'duel') {
       s.mode = st.mode; s.final = st.final; s.mult = st.mult; s.rounds = st.rounds; s.finalFrom = st.finalFrom;
       s.energy = st.players.map((p) => p.energy);
-      s.bounties = st.bounties.map((b) => ({ id: b.id, need: b.need, have: b.have.slice(), prize: Object.assign({}, b.prize) }));
+      s.bounties = st.bounties.map((b) => ({ id: b.id, need: b.need, have: b.have.slice(), prize: Object.assign({}, b.prize), ttl: b.ttl }));
     }
     return s;
   };
@@ -288,14 +295,17 @@ const ZB = (() => {
   const countRegion = (st, pid, g) => SPACES.reduce((k, s, i) => k + (s.t === 'city' && s.g === g && st.owner[i] === pid ? 1 : 0), 0);
   const countParks = (st, pid) => SPACES.reduce((k, s, i) => k + (s.t === 'park' && st.owner[i] === pid ? 1 : 0), 0);
   const regionSize = (g) => SPACES.filter((s) => s.t === 'city' && s.g === g).length;
-  const cityToll = (price, lv, k) => round5(price * RULES.rate[lv] * (1 + RULES.regionStep * (Math.max(1, k) - 1)));
+  // Pass the state (or a snapshot) as the 4th argument to get duel tolls.
+  const tollF = (st) => (st && st.mode === 'duel' ? DUEL.tollFactor : 1);
+  const cityToll = (price, lv, k, st) => round5(price * RULES.rate[lv] * (1 + RULES.regionStep * (Math.max(1, k) - 1)) * tollF(st));
+  const parkFee = (n, st) => round5(RULES.park[n - 1] * tollF(st));
   const upCost = (i) => Math.round((SPACES[i].p * RULES.upRate) / 10) * 10;
   const invested = (st, i) => SPACES[i].p + st.level[i] * upCost(i);
   function toll(st, i) {
     const s = SPACES[i], o = st.owner[i];
     if (o < 0) return 0;
-    if (s.t === 'park') return RULES.park[countParks(st, o) - 1];
-    return cityToll(s.p, st.level[i], countRegion(st, o, s.g));
+    if (s.t === 'park') return parkFee(countParks(st, o), st);
+    return cityToll(s.p, st.level[i], countRegion(st, o, s.g), st);
   }
   // Selling goes one step at a time: a level first, the deed last.
   const sellValue = (st, i) => Math.round((st.level[i] > 0 ? upCost(i) : SPACES[i].p) * RULES.sell);
@@ -380,17 +390,29 @@ const ZB = (() => {
     }
   }
   function claim(st, pid, b, emit) {
-    const p = st.players[pid], B = st.bounties[b], pr = B.prize;
+    const p = st.players[pid], B = st.bounties[b], pr = Object.assign({ cash: 0, energy: 0, shield: 0 }, B.prize);
+    const m = multFor(st, pid), d = { p: pid, b, id: B.id, prize: pr };
+    if (m > 1 && pr.cash && DUEL.bountyMult) { pr.cash *= m; d.m = m; } // cash won during a multiplied move is multiplied too
     if (pr.cash) p.cash += pr.cash;
     if (pr.shield) addShield(st, p);
     if (pr.energy) p.energy = Math.min(DUEL.energyMax, p.energy + pr.energy);
-    emit('bounty', { p: pid, b, id: B.id, prize: Object.assign({ cash: 0, energy: 0, shield: 0 }, pr) });
+    emit('bounty', d);
     if (pr.energy) emit('energy', { p: pid, amt: pr.energy, n: p.energy, why: 'bounty' });
     st.bounties[b] = newBounty(st);
     emit('bounty-new', { b, id: st.bounties[b].id });
     // a fresh 'trio' can already be met
     if (st.bounties[b].id === 'trio') checkOwn(st, emit, pid);
   }
+  // A new round: bounties nobody finished for a while are swapped for fresh ones.
+  function expireBounties(st, emit) {
+    for (let b = 0; b < st.bounties.length; b++) {
+      if (--st.bounties[b].ttl > 0) continue;
+      st.bounties[b] = newBounty(st);
+      emit('bounty-new', { b, id: st.bounties[b].id, expired: true });
+    }
+    if (st.bounties.some((B) => B.id === 'trio')) checkOwn(st, emit, st.cur);
+  }
+
   // Ownership changed: the 'trio' bounty and the monopoly win.
   function checkOwn(st, emit, first) {
     if (!duel(st) || st.over) return;
@@ -409,6 +431,9 @@ const ZB = (() => {
     }
   }
   const oppOf = (st, pid) => st.players[1 - pid];
+  // Worth for the comeback check: a buyout's premium (price above the invested value) is a trade, not a loss,
+  // so it cannot be used to fall behind on purpose.
+  const cbWorth = (st, p) => worth(st, p.id) + (p.prem || 0);
   const raidOpts = (st, pid) => SPACES.map((_, i) => i).filter((i) => SPACES[i].t === 'city' && st.owner[i] >= 0 && st.owner[i] !== pid);
   function startRaid(st, p, emit) {
     const opts = raidOpts(st, p.id);
@@ -558,7 +583,7 @@ const ZB = (() => {
         emit('potup', { amt: DUEL.potUp, pot: st.pot });
         addEnergy(st, p, DUEL.energyTurn, 'turn', emit);
         const o = oppOf(st, p.id);
-        p.cb = worth(st, p.id) < DUEL.comeback * worth(st, o.id);
+        p.cb = cbWorth(st, p) < DUEL.comeback * cbWorth(st, o);
         if (p.cb) addEnergy(st, p, DUEL.comebackEnergy, 'comeback', emit, true);
       }
       if (p.skip > 0) {
@@ -727,6 +752,7 @@ const ZB = (() => {
       if (wrapped) {
         if (st.round >= (st.rounds || RULES.hardCap)) { finish(st, 'rounds', emit); return; }
         st.round++;
+        if (duel(st)) expireBounties(st, emit);
       }
       st.cur = i;
       if (duel(st)) st.mult = 1;
@@ -861,8 +887,11 @@ const ZB = (() => {
       st.wait = null;
       const from = st.owner[w.i];
       if (a.yes && p.cash >= w.cost && from >= 0 && from !== p.id) {
+        const prem = w.cost - invested(st, w.i);
         p.cash -= w.cost;
         st.players[from].cash += w.cost;
+        p.prem = (p.prem || 0) + prem;
+        st.players[from].prem = (st.players[from].prem || 0) - prem;
         st.owner[w.i] = p.id;
         emit('buyout', { p: p.id, from, i: w.i, amt: w.cost });
         progress(st, p.id, 'buy', emit);
@@ -890,12 +919,12 @@ const ZB = (() => {
     for (let i = 0; i < N; i++) if (st.owner[i] >= 0 && st.owner[i] !== pid) m = Math.max(m, toll(st, i));
     return m;
   }
-  const reserve = (st, p) => Math.round(Math.max(80, Math.min(500, danger(st, p.id))) * p.risk);
+  const reserve = (st, p) => Math.round(Math.max(80, Math.min(500, danger(st, p.id))) * p.risk * (st.mode === 'duel' ? AI_DUEL.reserve : 1));
 
   // ---- duel AI
   const DICE = [0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1].map((k) => k / 36); // P(sum)
-  const VISIT = 0.14;                 // chance a given stop is landed on in one turn, roughly 1 / average roll
-  const AI_DUEL = { energy: 22, chance: 45, fate: -5, fun: 55, vegas: 10 };
+  const VISIT = 0.038;                // chance a given stop is landed on in one turn: 1/30 × ~1.14 rolls
+  const AI_DUEL = { energy: 22, risk: 1, chance: 45, fate: -5, fun: 55, vegas: 10, buyout: 1, raidFly: 1.5, reserve: 1 };
   const turnsLeft = (st) => Math.max(0, st.rounds - st.round) + 1; // own turns left, this one included
 
   // Cash the mover can expect from landing on i, before the multiplier, in relative terms:
@@ -923,34 +952,53 @@ const ZB = (() => {
     return v;
   }
   // The expected relative cash of this roll, and what the worst stop would cost at multiplier 1.
+  // Bounty cash this roll would complete (only the cash part is multiplied).
+  function bountyCash(st, p, sum, to, lap) {
+    let v = 0;
+    const t = SPACES[to].t;
+    for (const B of st.bounties) {
+      if (B.need - B.have[p.id] !== 1 || !B.prize.cash) continue;
+      const hit = (B.id === 'lap' && lap) || (B.id === 'big' && sum >= 10) || (B.id === 'park' && t === 'park')
+        || (B.id === 'pot' && t === 'pot') || (B.id === 'card' && (t === 'chance' || t === 'fate')) || (B.id === 'game' && t === 'fun')
+        || (B.id === 'buy' && ownable(to) && st.owner[to] < 0 && p.cash >= SPACES[to].p);
+      if (hit) v += DUEL.bountyMult ? B.prize.cash : 0;
+    }
+    return v;
+  }
   function rollOutlook(st, p) {
-    let ev = 0, worst = 0;
+    let ev = 0, ev2 = 0, worst = 0;
     for (let sum = 2; sum <= 12; sum++) {
-      const to = (p.pos + sum) % N;
-      let v = stopValue(st, p, to, p.shield > 0);
-      if (p.pos + sum >= N) v += lapValue(st, p);
+      const to = (p.pos + sum) % N, lap = p.pos + sum >= N;
+      let v = stopValue(st, p, to, p.shield > 0) + bountyCash(st, p, sum, to, lap);
+      if (lap) v += lapValue(st, p);
       ev += DICE[sum] * v;
+      ev2 += DICE[sum] * v * v;
       worst = Math.min(worst, v / 2); // as cash out of the pocket
     }
-    return { ev, worst };
+    return { ev, worst, sd: Math.sqrt(Math.max(0, ev2 - ev * ev)) };
   }
   function aiMult(st, p, w) {
-    const o = oppOf(st, p.id), { ev, worst } = rollOutlook(st, p);
+    const o = oppOf(st, p.id), { ev, worst, sd } = rollOutlook(st, p);
     const t = turnsLeft(st), lead = worth(st, p.id) - worth(st, o.id);
     // energy is worth less late in the game and nothing once it would overflow
-    let lam = AI_DUEL.energy * Math.min(1, (t - 1) / 3);
+    // the fuller the tank, the cheaper a unit of energy
+    let lam = AI_DUEL.energy * Math.min(1, (t - 1) / 3) * Math.max(0.2, Math.min(1, (1.3 * (DUEL.energyMax - p.energy)) / DUEL.energyMax));
     if (lead < -400) lam *= 0.8; // behind: gamble more
+    // mean-variance: risk tolerance grows with what we can pay, more when behind, less when well ahead
+    let tol = Math.max(250, p.cash + liquid(st, p.id) * 0.5) * AI_DUEL.risk;
+    if (lead < -300) tol *= 1.6; else if (lead > 1000) tol *= 0.6;
+    if (t <= 2 && lead < 0) tol *= 3; // last chance: swing for it
     const bountyMult = st.bounties.some((B) => B.id === 'mult');
     let best = 1, bs = 0;
     for (const m of w.mults) {
       const cost = DUEL.multCost[m];
       if (m === 1 || p.energy < cost) continue;
-      const overflow = Math.max(0, p.energy - cost + DUEL.energyTurn - DUEL.energyMax);
-      const pay = Math.max(0, cost - overflow - (bountyMult ? BOUNTIES.mult.prize.energy : 0));
-      let sc = (m - 1) * ev - lam * pay;
+      // energy that would overflow at the next turn anyway costs nothing
+      const overflow = Math.max(0, p.energy + DUEL.energyTurn - DUEL.energyMax);
+      const pay = Math.max(0, cost - Math.min(cost, overflow) - (bountyMult ? BOUNTIES.mult.prize.energy : 0));
+      let sc = (m - 1) * ev - ((m * m - 1) * sd * sd) / (2 * tol) - lam * pay;
       if (-worst * m > p.cash + liquid(st, p.id) * 0.6) sc -= 4000;   // could go bust
       else if (-worst * m > p.cash) sc -= 150;                           // would have to sell
-      if (lead > 800) sc -= 0.15 * (m - 1) * Math.abs(worst);            // ahead: play safe
       if (sc > bs) { bs = sc; best = m; }
     }
     return best;
@@ -964,7 +1012,7 @@ const ZB = (() => {
     const after = owned(st, oid).reduce((a, j) => a + toll(st, j), 0);
     st.level[i] = lv; st.owner[i] = o0;
     const lost = lv > 0 ? upCost(i) : SPACES[i].p;
-    return lost + (before - after) * VISIT * t * (st.final ? 2 : 1.3) + (lv === 0 ? 40 : 0);
+    return lost + (before - after) * VISIT * t * 2 * (st.final ? 2 : 1) + (lv === 0 ? 40 : 0);
   }
   function aiRaid(st, p, opts) {
     let best = opts[0], bs = -Infinity;
@@ -988,10 +1036,11 @@ const ZB = (() => {
     const left = p.cash - w.cost;
     if (left < reserve(st, p) * 0.5) return false;
     const fin = st.final ? 2 : 1;
-    let gainV = VISIT * (mine + theirs) * fin * Math.max(1, t - 0.5) * 1.2;
+    let gainV = VISIT * (mine + theirs) * fin * t * 2 * AI_DUEL.buyout;
     if (completes) gainV += 250;
     if (breaks) gainV += completeRegions(st, from) >= DUEL.monopoly - 1 ? 1500 : 200;
-    return gainV > 2 * invested(st, i) * 0.9;
+    // relative worth: we swap cash for a deed worth less than we pay
+    return gainV > 2 * (DUEL.buyout - 1) * invested(st, i) + 40;
   }
 
   function ai(st) {
@@ -1020,7 +1069,7 @@ const ZB = (() => {
         } else if (s.t === 'city' && st.level[i] < RULES.maxLv) {
           if (p.cash - upCost(i) < res) continue;
           const k = countRegion(st, p.id, s.g);
-          sc = cityToll(s.p, st.level[i] + 1, k) - cityToll(s.p, st.level[i], k) + 20;
+          sc = cityToll(s.p, st.level[i] + 1, k, st) - cityToll(s.p, st.level[i], k, st) + 20;
         } else continue;
         if (sc > bs) { bs = sc; best = i; }
       }
@@ -1029,7 +1078,7 @@ const ZB = (() => {
         let rv;
         if (!opts.length) rv = DUEL.raidMiss * multFor(st, p.id);
         else if (o.shield > 0) rv = 60;
-        else rv = aiRaid(st, p, opts).v * 0.6;
+        else rv = aiRaid(st, p, opts).v * AI_DUEL.raidFly;
         if (rv > bs) return { type: 'raid-call' };
       }
       return { type: 'fly', to: best };
@@ -1052,7 +1101,7 @@ const ZB = (() => {
       let best = -1, bs = Infinity;
       for (const i of owned(st, p.id)) {
         const s = SPACES[i], before = toll(st, i);
-        const after = st.level[i] > 0 ? cityToll(s.p, st.level[i] - 1, countRegion(st, p.id, s.g)) : 0;
+        const after = st.level[i] > 0 ? cityToll(s.p, st.level[i] - 1, countRegion(st, p.id, s.g), st) : 0;
         const loss = (before - after) / sellValue(st, i);
         if (loss < bs) { bs = loss; best = i; }
       }
@@ -1064,7 +1113,7 @@ const ZB = (() => {
   return {
     N, RULES, LEVELS, REGIONS, SPACES, CHANCE, FATE, WHEEL, QUIZ, QUIZ_PRIZE, HILO, VEGAS, FUN, cellPos, ownable, newGame, begin, act, ai, snap,
     toll, cityToll, upCost, invested, sellValue, owned, liquid, worth, countRegion, countParks, regionSize, setRandom,
-    DUEL, BOUNTIES, WHEEL_DUEL, wheelOf, buyoutCost, raidOpts,
+    parkFee, DUEL, BOUNTIES, WHEEL_DUEL, wheelOf, buyoutCost, raidOpts, AI_DUEL, rollOutlook,
   };
 })();
 if (typeof module !== 'undefined') module.exports = ZB;
