@@ -201,3 +201,24 @@ phone width when the board is height-limited; R31 an 11 px floor, the option str
 turns red with 危险; R36 display type on main buttons, SVG rule icons; R37 sticky close bar in sheets; R38 page
 buttons hidden under the victory card, compact card on short screens; R51 no multiplier badge on cards that don't
 move money.
+
+### Round 2 measurements (final merge: engine 327ca71, FX d612b39)
+
+| run | result | wall clock | errors |
+|---|---|---|---|
+| **duel vs computer, normal speed, 30 rounds, scripted human ~3 s per decision (82 decisions)** | full 30 rounds | **12.7 min** | 0 |
+| duel vs computer, fast | full game | 4.7 min | 0 |
+| hotseat (同屏好友), fast | full game | 5.0 min | 0 |
+| classic 3 players, fast | full game | 4.3 min | 0 |
+| duel, prefers-reduced-motion, fast | full game | 1.9 min | 0 |
+| online duel, two browsers via wrangler dev (host fast) | both devices reach the same victory screen | 7.2 min | 0 |
+
+The scripted 30-round duel is ~25 s per round: about 4 min of the person's own thinking (82 × 3 s) and ~8.5 min of
+animation and the computer's turns. It is below the 18–22 min target. Real players read the forecast, the bounties
+and the board, so they spend more than 3 s on most decisions (the review's human-like runs took 12.5–19.5 s per own
+turn); at that pace a 30-round duel lands at about 17–21 min. Routine animation was not stretched to close the gap
+(the review asked for snappier rolls); if a scripted 3 s player has to reach 18 min, the lever is the length (40
+rounds is offered as 约 25 分钟) or more decisions per turn.
+
+Round-2 screenshots: `r2-*.png` (forecast with x3, versus, desktop forecast with the coach mark, 360×640 and 768×1024
+pads and prompts, final phase, raid, reward, victory with margin).
